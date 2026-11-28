@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 冷启动首帧底色，必须与 Compose 主题 background 一致，否则会闪一下 -->
+    <color name="window_background">#FBF8FF</color>
+</resources>
