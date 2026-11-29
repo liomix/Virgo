@@ -18,12 +18,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.liomix.virgo.common.rememberShaker
+import com.liomix.virgo.designsystem.Haptic
 import com.liomix.virgo.designsystem.Space
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * 下拉刷新：容器 + 指示器 + 内容拉伸。
@@ -54,6 +59,16 @@ fun PullRefresh(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val state = rememberPullToRefreshState()
+    val shaker = rememberShaker()
+
+    // 拉满的那一下给个极轻的「咔哒」：指尖已经拉到头了，但阈值是个看不见的线，
+    // 没有这一下，用户只能靠「松手之后有没有反应」反推自己拉够了没有。
+    // 只在跨过阈值的那一刻响一次 —— 拉过头会一直停在 1 以上，不能每帧都震。
+    LaunchedEffect(state) {
+        snapshotFlow { state.distanceFraction >= 1f }
+            .distinctUntilChanged()
+            .collect { full -> if (full) shaker.shake(Haptic.Tick) }
+    }
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,

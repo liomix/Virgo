@@ -1,5 +1,6 @@
 package com.liomix.virgo.feature.subscription
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
@@ -405,6 +407,42 @@ private fun SubscriptionScreenEmptyPreview() {
         SubscriptionScreen(
             state = SubscriptionUiState(),
             actions = SubscriptionActions.None,
+        )
+    }
+}
+
+/**
+ * 订阅页能对数据做的事，收成一份。
+ *
+ * 页面不认识 ViewModel —— 它只需要「点这里会发生什么」。这也让 `@Preview` 不必造一个
+ * 带 `Application` 的 ViewModel，全填空实现就能看版式。
+ *
+ * 实例由接线层 `remember` 住：里面装的是方法引用，每次重组新建一份，
+ * 页面里拿它当 key 的手势与 effect 都会跟着重启。
+ */
+@Immutable
+data class SubscriptionActions(
+    val importUrl: (url: String, name: String?, userAgent: String?) -> Unit,
+    val importFile: (Uri) -> Unit,
+    val importQr: (text: String) -> Unit,
+    val move: (from: Int, to: Int) -> Unit,
+    val save: (id: String, name: String, url: String, userAgent: String?) -> Unit,
+    val delete: (id: String) -> Unit,
+    val refresh: (id: String) -> Unit,
+    /** 下拉刷新全部：把每一条远程订阅都问一遍。 */
+    val refreshAll: () -> Unit,
+) {
+    companion object {
+        /** 什么都没有发生的一份。`@Preview` 与截图用，不进生产路径。 */
+        val None = SubscriptionActions(
+            importUrl = { _, _, _ -> },
+            importFile = {},
+            importQr = {},
+            move = { _, _ -> },
+            save = { _, _, _, _ -> },
+            delete = {},
+            refresh = {},
+            refreshAll = {},
         )
     }
 }
