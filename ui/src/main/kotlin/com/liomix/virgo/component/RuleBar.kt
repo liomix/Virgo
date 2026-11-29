@@ -18,9 +18,9 @@ import com.liomix.virgo.model.TunnelMode
  * 直接复用 [TabBar]：等宽分格、单选语义、以及那枚两条边各走一条弹簧的液体指示器，
  * 组件里都已经有了。这里只换两件事 —— **纯文字项**（模式是字，不是图）与**圆角**。
  *
- * 圆角取 `MaterialTheme.shapes.large`（倒数第二档，22dp）：最外那档 28dp 在一条横向控件上
- * 会显得"鼓起来"，像被吹胀的胶囊；再小一档又回到普通分段的死板。22 刚好是一条
- * "有厚度的条"，和卡片的圆角也对得上。
+ * 圆角取 `MaterialTheme.shapes.medium`（16dp）：栏高 44dp，22dp 的圆角在这里正好等于
+ * 高度的一半 —— 那条控件会被读成一枚胶囊，而不是一条"有厚度的条"。降一档到 16dp
+ * 才留出直边，也才和卡片、按钮的圆角对得上。
  *
  * @param mode 当前模式
  * @param onSelect 点了另一档；真正的切换要过内核，这里只上报意愿
@@ -41,7 +41,7 @@ fun RuleBar(
             .fillMaxWidth()
             .padding(horizontal = Dimens.screenPadding, vertical = Space.xs),
         height = RuleBarDefaults.Height,
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
     )
 }
 

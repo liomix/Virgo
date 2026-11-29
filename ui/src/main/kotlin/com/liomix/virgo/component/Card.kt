@@ -46,7 +46,9 @@ fun Card(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.large
+    // 圆角取 `medium`（16dp）：卡片矮（两行内容），22dp 在这么小的方框上显得"鼓"，
+    // 像被吹胀的胶囊；16dp 才读成一张有厚度的卡。
+    val shape = MaterialTheme.shapes.medium
     val style = GlassStyle(
         fill = containerColor.copy(alpha = containerAlpha),
         edge = MaterialTheme.colorScheme.outlineVariant.copy(alpha = CardEdgeAlpha),

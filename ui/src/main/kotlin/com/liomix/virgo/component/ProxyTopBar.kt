@@ -16,6 +16,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,6 +82,9 @@ fun ProxyTopBar(
     enabled: Boolean = true,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    // 点一次排序图标就播一遍：图标自身是"按下去有回应"的唯一凭据 —— 菜单升起要等一帧，
+    // 这一帧里如果什么都没动，会让人以为没点中。用计数当 key，播放器每次重建、从第 0 帧起。
+    var sortPlays by remember { mutableIntStateOf(0) }
     val scheme = MaterialTheme.colorScheme
 
     Row(
@@ -93,20 +98,26 @@ fun ProxyTopBar(
         // 放到外面就会跑到屏幕角落去。
         Box {
             BarIcon(
-                onClick = { menuOpen = true },
+                onClick = {
+                    sortPlays++
+                    menuOpen = true
+                },
                 contentDescription = "排序",
                 enabled = enabled,
             ) {
-                LottieIcon(
-                    rawRes = R.raw.proxy_sort,
-                    size = ProxyTopBarDefaults.SortIconSize,
-                    zoom = ProxyTopBarDefaults.SortZoom,
-                    tint = if (menuOpen) scheme.primary else scheme.onSurfaceVariant,
-                    // 素材是「画入」动画：第 0 帧还没成形，停在首帧等于没有图标。
-                    // 静止在末帧才是它设计成的样子。
-                    playing = false,
-                    idleProgress = 1f,
-                )
+                key(sortPlays) {
+                    LottieIcon(
+                        rawRes = R.raw.proxy_sort,
+                        size = ProxyTopBarDefaults.SortIconSize,
+                        zoom = ProxyTopBarDefaults.SortZoom,
+                        tint = if (menuOpen) scheme.primary else scheme.onSurfaceVariant,
+                        // 素材是「画入」动画：第 0 帧还没成形，停在首帧等于没有图标。
+                        // 所以静止取末帧，点按时从第 0 帧播到末帧 —— 起点和终点都是同一张图。
+                        playing = sortPlays > 0,
+                        iterations = 1,
+                        idleProgress = 1f,
+                    )
+                }
             }
 
             DropdownMenu(
@@ -143,7 +154,7 @@ fun ProxyTopBar(
 
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             color = scheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -223,7 +234,7 @@ object ProxyTopBarDefaults {
      * 它的图形是近乎方形的 384×341，`zoom = 512/384` 把画布留白放大出去，
      * 图形才真的占满这个框。
      */
-    val SortIconSize: Dp = 22.dp
+    val SortIconSize: Dp = 19.dp
 
     /** 排序图标的画布补偿：512 / 384 ≈ 1.33。 */
     const val SortZoom = 1.33f
@@ -234,13 +245,13 @@ object ProxyTopBarDefaults {
      * 它的图形是扁的（364×207）：同样按宽度填满之后，竖着只剩一半。框给到 26dp，
      * 它和旁边那颗方形图标才"看着一样大"。
      */
-    val SpeedIconSize: Dp = 26.dp
+    val SpeedIconSize: Dp = 22.dp
 
     /** 测速图标的画布补偿：512 / 364 ≈ 1.41。 */
     const val SpeedZoom = 1.41f
 
     /** 下拉宽度：三个词够用，再宽就成一条横贯屏幕的菜单了。 */
-    val MenuWidth: Dp = 136.dp
+    val MenuWidth: Dp = 108.dp
 
     /** 不可用时的整体浓度。 */
     const val DisabledAlpha = 0.4f

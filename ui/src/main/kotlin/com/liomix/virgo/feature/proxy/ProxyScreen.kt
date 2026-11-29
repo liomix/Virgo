@@ -13,16 +13,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -32,6 +34,7 @@ import com.liomix.virgo.component.ButtonStyle
 import com.liomix.virgo.component.EmptyState
 import com.liomix.virgo.component.Loading
 import com.liomix.virgo.component.ProxyTopBar
+import com.liomix.virgo.component.PullRefresh
 import com.liomix.virgo.component.RuleBar
 import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
@@ -64,7 +67,7 @@ import com.liomix.virgo.model.TunnelMode
  * - 没有订阅：让用户先回去导入；
  * - 正在读配置且还没有节点：转圈（[Loading]，等太久自己换成重试）；
  * - 读失败了：一句原因 + 重试，别让用户对着空白猜；
- * - 有节点：列表。正在重读时只在顶上压一条细线，不清屏。
+ * - 有节点：网格。重读走页面级的下拉刷新 —— 指示器浮在顶栏之上，内容照旧不清屏。
  *
  * @param actions 页面能做的事，与外层解耦（见 [ProxyActions]）
  */
@@ -74,10 +77,26 @@ fun ProxyScreen(
     actions: ProxyActions,
     modifier: Modifier = Modifier,
 ) {
+    // 下拉刷新要能压到顶栏之上：它必须包住整页（含 header）。只包列表的话，指示器
+    // 画在容器顶端 —— 也就是顶栏下面，看起来正像"被顶栏挤下去了"。
+    PullRefresh(
+        isRefreshing = state.section?.loading == true,
+        onRefresh = actions.reload,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        ProxyPage(state = state, actions = actions)
+    }
+}
+
+/** 页面本体：骨架 + 顶栏 / 规则栏 + 四种状态。抽出来只是让外面那层刷新容器不掺进布局。 */
+@Composable
+private fun ProxyPage(
+    state: ProxyUiState,
+    actions: ProxyActions,
+) {
     val section = state.section
 
     BaseScreenLayout(
-        modifier = modifier,
         header = {
             Column {
                 ProxyTopBar(
@@ -140,10 +159,20 @@ fun ProxyScreen(
                     )
                 }
 
-                else -> NodeList(
-                    section = current,
-                    onSelectNode = actions.selectNode,
-                )
+                // 读完了却没有节点：正常路径上仓库会把它变成一句 error，这里是兜底，
+                // 免得落进"套着刷新却什么都没有"的空白。
+                current.nodes.isEmpty() -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyState(
+                        title = "这个订阅还没有节点",
+                        hint = "配置里没有可用的节点",
+                    )
+                }
+
+                // 有节点：网格。重读由页面级的下拉刷新触发，这里不再自带一层容器。
+                else -> NodeGrid(section = current, onSelectNode = actions.selectNode)
             }
         }
     }
@@ -156,7 +185,7 @@ fun ProxyScreen(
  * 交给 [AnimatedContent]（切换订阅的动画得罩住整片，而不是罩住某一张卡）。
  */
 @Composable
-private fun NodeList(section: ProxySection, onSelectNode: (String) -> Unit) {
+private fun NodeGrid(section: ProxySection, onSelectNode: (String) -> Unit) {
     // 要拿到视口高度才能给短列表补一段可滚的空白（见 rememberStretchSlop）。
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val gridState = rememberLazyGridState()
@@ -177,28 +206,26 @@ private fun NodeList(section: ProxySection, onSelectNode: (String) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            // 重读配置时只在顶上压一条细线：节点还在，清屏只会让人以为出错了。
-            if (section.loading) {
-                item(key = SectionLoadingKey, span = { GridItemSpan(maxLineSpan) }) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            // 重读失败时节点还在（旧清单不是错的），但得说一句这次为什么没读到，
+            // 否则用户拉完只能看到转圈停下、什么都没有发生。
+            section.error?.let { message ->
+                item(key = SectionErrorKey, span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = Space.xs),
+                    )
                 }
             }
 
-            if (section.nodes.isEmpty()) {
-                item(key = SectionEmptyKey, span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyState(
-                        title = "这个订阅还没有节点",
-                        hint = section.error ?: "配置里没有可用的节点",
-                    )
+            items(section.nodes, key = { it.name }) { node ->
+                // 每条回调记住一份：不 remember 的话每次重组都是新 lambda，
+                // NodeCard 的参数永远不相等，滚动/测速时一半的卡会白重组一遍。
+                val onClick = remember(node.name, onSelectNode) {
+                    { onSelectNode(node.name) }
                 }
-            } else {
-                items(section.nodes, key = { it.name }) { node ->
-                    NodeCard(
-                        node = node,
-                        modifier = Modifier.animateItem(),
-                        onClick = { onSelectNode(node.name) },
-                    )
-                }
+                NodeCard(node = node, onClick = onClick)
             }
 
             // 卡少时补一段空白：否则列表滚不动，骨架的拉扯感收不到手势。
@@ -211,12 +238,12 @@ private fun NodeList(section: ProxySection, onSelectNode: (String) -> Unit) {
     }
 }
 
+/** 网格里那条"这次为什么没读到"的固定 key。 */
+private const val SectionErrorKey = "virgo.proxy.section.error"
+
 /** 节点网格的列数。 */
 private const val NodeColumns = 2
 
-/** 列表里的两个固定 key：加载线、空状态，都不参与换位、也不进节点序列。 */
-private const val SectionLoadingKey = "virgo.proxy.section.loading"
-private const val SectionEmptyKey = "virgo.proxy.section.empty"
 
 /** 切换时内容从下方滑入的比例：列表高 / 24 —— 屏幕上约 20~30dp，够看出"换了一片"，又不飘。 */
 private const val SectionSlideDivisor = 24

@@ -3,6 +3,7 @@ package com.liomix.virgo.feature.proxy
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
 import com.liomix.virgo.data.repository.ProxyRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
@@ -89,11 +90,12 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
             section = subscription?.let { current ->
                 ProxySection(
                     subscription = current,
-                    nodes = snapshot?.nodes.orEmpty()
-                        // 选中是订阅上的一个字段（用户的选择），节点清单是配置的（服务端给的事实），
-                        // 两者在这里才会合。
-                        .map { node -> node.copy(selected = node.name == current.selectedNode) }
-                        .sortedFor(sort),
+                    nodes = displayNodes(
+                        nodes = snapshot?.nodes.orEmpty(),
+                        delays = snapshot?.delays.orEmpty(),
+                        sort = sort,
+                        selectedNode = current.selectedNode,
+                    ),
                     // 还没有快照 = 刚开始读。当成"加载中"，界面才不会先闪一下"没有节点"。
                     loading = snapshot?.loading ?: true,
                     error = snapshot?.error,
@@ -148,6 +150,55 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
     fun changeSort(next: ProxySort) {
         sort.value = next
     }
+
+    /**
+     * 把"配置里的节点"变成"界面上的节点"：填上延迟与选中，按当前排序排好。
+     *
+     * ## 为什么要缓存顺序
+     *
+     * 测速时每测完一个节点，快照就换一代（延迟表变了），节点清单却没变。按默认 / 名称
+     * 排序的结果只取决于名字，本来不必重算 —— 不缓存的话，每条测速结果都要拿中文 Collator
+     * 把几百个名字重排一遍，滚动时就会跟这些白工抢主线程。
+     *
+     * 所以"按名字排好的那份"按 (清单引用, 排序方式) 记下来：仓库在配置没换时给回的是
+     * 同一个 `List` 实例，用引用比较就能 O(1) 判断要不要重排。
+     *
+     * 按延迟排序必须每次重排：顺序本来就跟着延迟走，这正是用户要看的东西。
+     */
+    private fun displayNodes(
+        nodes: List<ProxyNode>,
+        delays: Map<String, Int>,
+        sort: ProxySort,
+        selectedNode: String?,
+    ): List<ProxyNode> {
+        val merged = if (sort == ProxySort.Delay) nodes else cachedOrder(nodes, sort)
+
+        val display = merged.map { node ->
+            // 选中是订阅上的一个字段（用户的选择），延迟是测出来的（运行时的事实），
+            // 两者都在这里才会合到节点上。
+            node.copy(delay = delays[node.name], selected = node.name == selectedNode)
+        }
+
+        return if (sort == ProxySort.Delay) display.sortedFor(ProxySort.Delay) else display
+    }
+
+    private var orderCache: OrderCache? = null
+
+    private fun cachedOrder(nodes: List<ProxyNode>, sort: ProxySort): List<ProxyNode> {
+        val cache = orderCache
+        if (cache != null && cache.source === nodes && cache.sort == sort) return cache.ordered
+
+        val ordered = nodes.sortedFor(sort)
+        orderCache = OrderCache(nodes, sort, ordered)
+        return ordered
+    }
+
+    /** 排好序的一份：只在这几项变化时失效。 */
+    private class OrderCache(
+        val source: List<ProxyNode>,
+        val sort: ProxySort,
+        val ordered: List<ProxyNode>,
+    )
 
     private fun initialState(): ProxyUiState {
         val subscription = currentSubscription.value

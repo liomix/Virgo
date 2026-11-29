@@ -102,13 +102,9 @@ class ProxyRepository private constructor(context: Context) {
                             if (current == null) return@update ProxySnapshot()
                             val progress = current.testing
                             current.copy(
-                                nodes = if (delay == null) {
-                                    current.nodes
-                                } else {
-                                    current.nodes.map { item ->
-                                        if (item.name == node.name) item.copy(delay = delay) else item
-                                    }
-                                },
+                                // 只往延迟表里写一条：节点清单本身（配置的事实）不动，
+                                // 这样界面那侧可以一直复用同一份"排好序的节点"，不必每次测速都重排。
+                                delays = if (delay == null) current.delays else current.delays + (node.name to delay),
                                 testing = progress?.copy(done = progress.done + 1),
                             )
                         }
@@ -145,7 +141,10 @@ class ProxyRepository private constructor(context: Context) {
             update(subscription.id) { current ->
                 val base = current ?: ProxySnapshot(sourceUrl = subscription.url)
                 result.fold(
-                    onSuccess = { nodes -> base.copy(nodes = nodes, loading = false, error = null) },
+                    // 新配置的清单是另一批节点，旧的延迟已经对不上号，一并清掉。
+                    onSuccess = { nodes ->
+                        base.copy(nodes = nodes, delays = emptyMap(), loading = false, error = null)
+                    },
                     // 同一个地址刷新失败时保留上一次的节点：那些节点不是错的，只是这次没读到。
                     onFailure = { error -> base.copy(loading = false, error = error.readableMessage()) },
                 )
@@ -215,7 +214,15 @@ class ProxyRepository private constructor(context: Context) {
 @Immutable
 data class ProxySnapshot(
     val sourceUrl: String = "",
+    /**
+     * 配置里的节点，**不含延迟**。
+     *
+     * 与 [delays] 分开是为了让这份列表的引用在同一份配置下保持不变：界面据此缓存
+     * "按名字排好的顺序"，测速过程中每条结果只改延迟表，不会让整张表重排一遍。
+     */
     val nodes: List<ProxyNode> = emptyList(),
+    /** 测出来的延迟，按节点名索引。测速时只有它在变。 */
+    val delays: Map<String, Int> = emptyMap(),
     /** 正在读配置（首次加载或重读）。旧节点仍在 [nodes] 里，界面不必整片清空。 */
     val loading: Boolean = false,
     /** 上一次读取失败的原因；成功后清空。 */
