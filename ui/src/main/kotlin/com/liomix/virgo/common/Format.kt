@@ -72,3 +72,22 @@ internal fun hostOf(url: String): String? = when {
     url.startsWith("content://") -> "本地文件"
     else -> runCatching { URI(url).host }.getOrNull()?.takeIf { it.isNotEmpty() }
 }
+
+/**
+ * 去掉节点名里第一个中文字符之前的所有字符。
+ *
+ * 机场的节点名几乎都是"国旗 + 机场缩写 + 中文"：`🇭🇰 FnF · 香港 01`、`[IX] 日本 02`。
+ * 真正区分节点的是那段中文（地区），前面的全是各家自己的标记 —— 显示时砍掉，
+ * 名字才对齐、才扫得快。
+ *
+ * 三条边界：
+ * - 第一个字符就是中文 → 原样返回（没有前缀可去）；
+ * - 整串没有中文 → 原样返回。**不猜**：把 `HK-01` 砍成 `01`、或把整串砍没，都比留着前缀糟；
+ * - 去完之后是空的（中文后面只有空白）→ 退回原串，宁可多显示几个字符，也不显示一个空名字。
+ */
+internal fun String.withoutNodePrefix(): String {
+    val start = indexOfFirst { it in '\u4E00'..'\u9FFF' }
+    if (start <= 0) return this
+
+    return substring(start).trim().ifEmpty { this }
+}

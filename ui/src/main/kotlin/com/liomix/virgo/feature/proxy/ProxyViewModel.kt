@@ -7,6 +7,7 @@ import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
 import com.liomix.virgo.data.repository.ProxyRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
+import com.liomix.virgo.data.store.UiPreferences
 import com.liomix.virgo.model.ProxySort
 import com.liomix.virgo.model.TunnelMode
 import com.liomix.virgo.model.sortedFor
@@ -38,6 +39,7 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val subscriptions = SubscriptionRepository.instance(application)
     private val proxies = ProxyRepository.instance(application)
+    private val preferences = UiPreferences.instance(application)
 
     private val mode = MutableStateFlow(TunnelMode.Rule)
     private val sort = MutableStateFlow(ProxySort.Default)
@@ -81,12 +83,14 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
         sort,
         currentSubscription,
         proxies.snapshots,
-    ) { mode, sort, subscription, snapshots ->
+        preferences.stripNodePrefix,
+    ) { mode, sort, subscription, snapshots, stripNodePrefix ->
         val snapshot = subscription?.let { snapshots[it.id] }
 
         ProxyUiState(
             mode = mode,
             sort = sort,
+            stripNodePrefix = stripNodePrefix,
             section = subscription?.let { current ->
                 ProxySection(
                     subscription = current,
@@ -128,6 +132,22 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
     /** 重新读一次配置（错误页上的"重试"）。 */
     fun reload() {
         currentSubscription.value?.let(proxies::reload)
+    }
+
+    /**
+     * 页面上的"刷新"手势：有节点就重测延迟，还没读到节点就重读配置。
+     *
+     * 为什么要分这两种：下拉时用户想看的是"现在的延迟"，那只有重测能给；而如果上一次
+     * 还卡在读配置（一条节点都没有），重测无从谈起，这时候重读才是他想要的。
+     */
+    fun refresh() {
+        val subscription = currentSubscription.value ?: return
+        val snapshot = proxies.snapshots.value[subscription.id]
+        if (snapshot?.nodes.isNullOrEmpty()) {
+            proxies.reload(subscription)
+        } else {
+            proxies.testDelays(subscription)
+        }
     }
 
     /** 测一遍这一片节点的延迟。已经在测时仓库自己会忽略。 */

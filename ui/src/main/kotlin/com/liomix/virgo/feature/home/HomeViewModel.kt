@@ -5,8 +5,8 @@ import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.liomix.virgo.data.repository.SubscriptionRepository
-import com.liomix.virgo.data.tunnel.TunnelRepository
-import com.liomix.virgo.data.tunnel.TunnelStart
+import com.liomix.virgo.data.repository.TunnelRepository
+import com.liomix.virgo.data.repository.TunnelStart
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow

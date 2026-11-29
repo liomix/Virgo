@@ -24,5 +24,6 @@ fun SettingsRoute(
         onOpenSecondary = onOpenSecondary,
         onToggleLaunchOnBoot = viewModel::toggleLaunchOnBoot,
         onToggleAutoUpdate = viewModel::toggleAutoUpdate,
+        onToggleStripNodePrefix = viewModel::toggleStripNodePrefix,
     )
 }

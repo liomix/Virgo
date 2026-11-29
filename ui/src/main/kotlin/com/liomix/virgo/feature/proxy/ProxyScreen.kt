@@ -29,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.liomix.virgo.common.withoutNodePrefix
 import com.liomix.virgo.component.Button
+import com.liomix.virgo.common.withoutNodePrefix
 import com.liomix.virgo.component.ButtonStyle
 import com.liomix.virgo.component.EmptyState
 import com.liomix.virgo.component.Loading
@@ -67,7 +69,8 @@ import com.liomix.virgo.model.TunnelMode
  * - 没有订阅：让用户先回去导入；
  * - 正在读配置且还没有节点：转圈（[Loading]，等太久自己换成重试）；
  * - 读失败了：一句原因 + 重试，别让用户对着空白猜；
- * - 有节点：网格。重读走页面级的下拉刷新 —— 指示器浮在顶栏之上，内容照旧不清屏。
+ * - 有节点：网格。下拉**重测延迟**（还没读到节点时才退化成重读配置）—— 指示器浮在顶栏之上，
+ *   内容照旧不清屏。
  *
  * @param actions 页面能做的事，与外层解耦（见 [ProxyActions]）
  */
@@ -80,8 +83,9 @@ fun ProxyScreen(
     // 下拉刷新要能压到顶栏之上：它必须包住整页（含 header）。只包列表的话，指示器
     // 画在容器顶端 —— 也就是顶栏下面，看起来正像"被顶栏挤下去了"。
     PullRefresh(
-        isRefreshing = state.section?.loading == true,
-        onRefresh = actions.reload,
+        // 下拉是重测延迟：测速的过程中指示器一直转，转完就是当前这一片的真实延迟。
+        isRefreshing = state.section?.testing != null,
+        onRefresh = actions.refresh,
         modifier = modifier.fillMaxSize(),
     ) {
         ProxyPage(state = state, actions = actions)
@@ -172,7 +176,11 @@ private fun ProxyPage(
                 }
 
                 // 有节点：网格。重读由页面级的下拉刷新触发，这里不再自带一层容器。
-                else -> NodeGrid(section = current, onSelectNode = actions.selectNode)
+                else -> NodeGrid(
+                    section = current,
+                    stripNodePrefix = state.stripNodePrefix,
+                    onSelectNode = actions.selectNode,
+                )
             }
         }
     }
@@ -185,7 +193,11 @@ private fun ProxyPage(
  * 交给 [AnimatedContent]（切换订阅的动画得罩住整片，而不是罩住某一张卡）。
  */
 @Composable
-private fun NodeGrid(section: ProxySection, onSelectNode: (String) -> Unit) {
+private fun NodeGrid(
+    section: ProxySection,
+    stripNodePrefix: Boolean,
+    onSelectNode: (String) -> Unit,
+) {
     // 要拿到视口高度才能给短列表补一段可滚的空白（见 rememberStretchSlop）。
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val gridState = rememberLazyGridState()
@@ -225,7 +237,11 @@ private fun NodeGrid(section: ProxySection, onSelectNode: (String) -> Unit) {
                 val onClick = remember(node.name, onSelectNode) {
                     { onSelectNode(node.name) }
                 }
-                NodeCard(node = node, onClick = onClick)
+                // 前缀过滤只改"显示成什么"，不改节点身份：key 与选中判定仍用原名。
+                val title = remember(node.name, stripNodePrefix) {
+                    if (stripNodePrefix) node.name.withoutNodePrefix() else node.name
+                }
+                NodeCard(node = node, title = title, onClick = onClick)
             }
 
             // 卡少时补一段空白：否则列表滚不动，骨架的拉扯感收不到手势。
@@ -263,6 +279,8 @@ data class ProxyActions(
     val reload: () -> Unit,
     /** 测当前这一片节点的延迟。 */
     val testDelays: () -> Unit,
+    /** 下拉刷新：有节点就重测延迟，没有就重读配置。 */
+    val refresh: () -> Unit,
 ) {
     companion object {
         /** 什么都不发生的一份。`@Preview` 与截图用，不进生产路径。 */
@@ -272,6 +290,7 @@ data class ProxyActions(
             selectNode = {},
             reload = {},
             testDelays = {},
+            refresh = {},
         )
     }
 }
@@ -295,21 +314,10 @@ private fun ProxyScreenPreview() {
 
 /** 预览用：快 / 中 / 慢 / 没测过四种延迟，以及一张选中的卡。 */
 private val PreviewNodes = listOf(
-    ProxyNode(
-        name = "🇭🇰 香港 01 · 家宽",
-        type = "ss",
-        delay = 42,
-        selected = true,
-        tags = listOf("SS", "UDP"),
-    ),
-    ProxyNode(name = "🇯🇵 日本 02 · 东京", type = "vmess", delay = 168, tags = listOf("VMESS", "WS")),
-    ProxyNode(name = "🇸🇬 新加坡 01", type = "trojan", delay = 486, tags = listOf("TROJAN")),
-    ProxyNode(
-        name = "🇺🇸 美国 03 · 洛杉矶",
-        type = "hysteria2",
-        delay = null,
-        tags = listOf("HYSTERIA2", "UDP"),
-    ),
+    ProxyNode(name = "🇭🇰 香港 01 · 家宽", type = "ss", delay = 42, selected = true),
+    ProxyNode(name = "🇯🇵 日本 02 · 东京", type = "vmess", delay = 168),
+    ProxyNode(name = "🇸🇬 新加坡 01", type = "trojan", delay = 486),
+    ProxyNode(name = "🇺🇸 美国 03 · 洛杉矶", type = "hysteria2", delay = null),
 )
 
 private val PreviewSubscription = Subscription(

@@ -1,4 +1,4 @@
-package com.liomix.virgo.data.tunnel
+package com.liomix.virgo.data.repository
 
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -16,8 +16,6 @@ import com.liomix.virgo.common.constants.Authorities
 import com.liomix.virgo.common.constants.Intents
 import com.liomix.virgo.common.util.intent
 import com.liomix.virgo.data.model.Subscription
-import com.liomix.virgo.data.repository.SubscriptionRepository
-import com.liomix.virgo.data.repository.readableMessage
 import com.liomix.virgo.service.RemoteService
 import com.liomix.virgo.service.StatusProvider
 import com.liomix.virgo.service.TunService
@@ -67,7 +65,7 @@ import java.util.UUID
 class TunnelRepository private constructor(context: Context) {
 
     private val context = context.applicationContext
-    private val subscriptions = SubscriptionRepository.instance(this.context)
+    private val subscriptions = SubscriptionRepository.Companion.instance(this.context)
 
     /** 首次读一次服务进程的"当前配置"，之后靠广播维护。 */
     private val _running = MutableStateFlow(false)

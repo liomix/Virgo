@@ -22,12 +22,5 @@ data class ProxyNode(
     /** 节点地址。只用于测速与内核下发，界面上不显示。 */
     val server: String = "",
     /** 节点端口。同上。 */
-    val port: Int = 0,
-    /**
-     * 卡片第二行的小标签：协议、UDP、传输方式。
-     *
-     * 在解析配置时就算好，而不是让界面拿 `type` 再猜一遍：这些字来自配置里的 `type` /
-     * `udp` / `xudp` / `network`，是**事实**，不该由渲染层重新推导。
-     */
-    val tags: List<String> = emptyList(),
+    val port: Int = 0
 )

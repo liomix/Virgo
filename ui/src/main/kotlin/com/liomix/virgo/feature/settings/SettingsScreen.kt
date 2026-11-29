@@ -39,6 +39,7 @@ fun SettingsScreen(
     onOpenSecondary: (SecondaryPage) -> Unit,
     onToggleLaunchOnBoot: () -> Unit,
     onToggleAutoUpdate: () -> Unit,
+    onToggleStripNodePrefix: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BaseScreenList(modifier = modifier) {
@@ -66,6 +67,13 @@ fun SettingsScreen(
                     summary = "每天检查一次订阅变更",
                     checked = state.autoUpdateSubscription,
                     onToggle = onToggleAutoUpdate,
+                )
+                Spacer(Modifier.height(Space.lg))
+                SettingSwitch(
+                    title = "节点前缀过滤",
+                    summary = "隐藏节点名里中文字符之前的部分（国旗、机场缩写）",
+                    checked = state.stripNodePrefix,
+                    onToggle = onToggleStripNodePrefix,
                 )
             }
         }
@@ -158,6 +166,7 @@ private fun SettingsScreenPreview() {
             onOpenSecondary = {},
             onToggleLaunchOnBoot = {},
             onToggleAutoUpdate = {},
+            onToggleStripNodePrefix = {},
         )
     }
 }

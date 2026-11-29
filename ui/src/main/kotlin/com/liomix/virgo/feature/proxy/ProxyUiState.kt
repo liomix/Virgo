@@ -25,6 +25,8 @@ data class ProxyUiState(
     val sort: ProxySort = ProxySort.Default,
     /** 当前订阅的节点区；`null` = 一条订阅都没有。 */
     val section: ProxySection? = null,
+    /** 节点名只显示中文及其之后的部分（设置里的开关，见 `UiPreferences`）。 */
+    val stripNodePrefix: Boolean = false,
 )
 
 /**
