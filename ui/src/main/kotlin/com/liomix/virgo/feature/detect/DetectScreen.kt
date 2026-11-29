@@ -1,9 +1,13 @@
 package com.liomix.virgo.feature.detect
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import com.liomix.virgo.component.Loading
 import com.liomix.virgo.component.PullRefresh
 import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.isDark
@@ -44,9 +48,24 @@ fun DetectScreen(modifier: Modifier = Modifier) {
         onRefresh = DetectCache::reload,
         modifier = modifier.fillMaxSize(),
     ) {
-        BaseScreenList(modifier = Modifier.fillMaxSize()) {
-            item {
-                IpTableWebView(dark = dark)
+        Box(modifier = Modifier.fillMaxSize()) {
+            BaseScreenList(modifier = Modifier.fillMaxSize()) {
+                item {
+                    IpTableWebView(dark = dark)
+                }
+            }
+
+            // 还没拿到内容：盖一层加载。底下那块 240dp 占位是留给 WebView 量尺寸用的，
+            // 不该让人看见；页面把真实高度报回来之后这一层自己撤掉（不需要额外的状态）。
+            // 底色是必须的：加载失败时 WebView 会画它自己的错误页（「网页无法打开」），
+            // 那几行字从加载层背后透出来，比空着还乱。
+            if (DetectCache.heightPx == 0) {
+                Loading(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                    onRetry = DetectCache::reload,
+                )
             }
         }
     }

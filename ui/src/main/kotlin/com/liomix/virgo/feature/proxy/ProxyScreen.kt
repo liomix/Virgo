@@ -1,11 +1,13 @@
 package com.liomix.virgo.feature.proxy
 
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import com.liomix.virgo.component.Button
+import com.liomix.virgo.component.ButtonIcon
 import com.liomix.virgo.component.EmptyState
 import com.liomix.virgo.designsystem.VirgoTheme
 import com.liomix.virgo.layout.BaseScreenList
@@ -28,9 +30,11 @@ fun ProxyScreen(
                     title = "还没有可用的策略组",
                     hint = "导入配置后，这里会按 proxy-groups 自动生成",
                     action = {
-                        Button(onClick = onImportConfig, shape = MaterialTheme.shapes.small) {
-                            Text("导入配置")
-                        }
+                        Button(
+                            text = "导入配置",
+                            onClick = onImportConfig,
+                            icon = ButtonIcon.Vector(Icons.Default.Add),
+                        )
                     },
                 )
             }

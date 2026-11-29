@@ -13,10 +13,8 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -77,13 +75,6 @@ internal fun IpTableWebView(
             // 摘和挂都是 Compose 的活；手动 `removeView` 过，结果是切走再切回时视图没进树，
             // 页面一片空白（无障碍树里连 WebView 节点都没有，而日志里一条新请求也没有）。
         )
-
-        if (height == 0.dp) {
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
-                strokeWidth = 2.dp,
-            )
-        }
     }
 }
 
