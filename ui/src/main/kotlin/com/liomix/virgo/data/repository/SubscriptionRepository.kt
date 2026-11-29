@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -144,6 +146,9 @@ class SubscriptionRepository private constructor(context: Context) {
                         name = name.trim().takeIf { it.isNotEmpty() } ?: defaultName(address),
                         url = address,
                         userAgent = userAgent?.trim()?.takeIf { it.isNotEmpty() },
+                        // 地址换了，原来选中的节点名字多半就不存在了。留着它只会让新配置里
+                        // 碰巧同名的那个节点"自己"被选中 —— 那不是用户选的。
+                        selectedNode = if (address == item.url) item.selectedNode else null,
                     )
                 },
             )
@@ -151,6 +156,26 @@ class SubscriptionRepository private constructor(context: Context) {
         }
         if (saved) refresh(id)
         return saved
+    }
+
+    /**
+     * 选中某个节点。
+     *
+     * 只动 [Subscription.selectedNode]：节点清单属于配置（每次拉订阅就有），
+     * 而"用哪一个"是用户的选择，得跟条目一起落盘 —— 换个页面、重启一次都还在。
+     *
+     * 等内核接进来，这里要在写盘之后补一次 `patchSelector`；现在的选中只是数据层的，
+     * 流量不会因此改道。
+     */
+    suspend fun selectNode(id: String, name: String) {
+        writeLock.withLock {
+            if (_items.value.none { it.id == id }) return@withLock
+            persist(
+                _items.value.map { item ->
+                    if (item.id == id) item.copy(selectedNode = name) else item
+                },
+            )
+        }
     }
 
     /**
@@ -186,6 +211,37 @@ class SubscriptionRepository private constructor(context: Context) {
             )
         }
         return _items.value.firstOrNull { it.id == id }
+    }
+
+    /**
+     * 把订阅的正文读下来 —— 也就是配置本身。
+     *
+     * 与 [refresh] 是两个目的：那个只读响应头（用量、名字），读完就断开；这个要整段正文，
+     * 给配置解析用。所以它有单独的、长得多的超时和一条体积上限：机场的配置能到几兆，
+     * 没上限地 `readBytes()` 会把内存一次吃掉。
+     *
+     * 本地导入的订阅走 `content://`：它在系统文件选择器那边，`OpenDocument` 给的授权是持久的。
+     */
+    suspend fun readConfig(subscription: Subscription): String = withContext(Dispatchers.IO) {
+        if (subscription.url.startsWith(ContentScheme)) {
+            val uri = Uri.parse(subscription.url)
+            context.contentResolver.openInputStream(uri)?.use { it.readTextCapped() }
+                ?: throw IllegalStateException("文件读不出来，可能已经被删了")
+        } else {
+            val connection = URL(subscription.url).openConnection() as HttpURLConnection
+            connection.connectTimeout = ConfigTimeoutMs
+            connection.readTimeout = ConfigTimeoutMs
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", subscription.userAgent ?: UserAgent)
+            connection.setRequestProperty("Accept", "*/*")
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("服务端返回 $code")
+                connection.inputStream.use { it.readTextCapped() }
+            } finally {
+                connection.disconnect()
+            }
+        }
     }
 
     private suspend fun persist(items: List<Subscription>) {
@@ -247,6 +303,11 @@ class SubscriptionRepository private constructor(context: Context) {
 
     companion object {
         private const val TimeoutMs = 8_000
+
+        /** 读配置的超时：整段正文要下完，比只读响应头宽松得多。 */
+        private const val ConfigTimeoutMs = 15_000
+
+        private const val ContentScheme = "content://"
 
         /**
          * 默认 UA。
@@ -337,7 +398,10 @@ private fun String.decodeHeader(): String {
     return text.trim().takeIf { it.isNotEmpty() } ?: this
 }
 
-private fun Throwable.readableMessage(): String = when (this) {
+/**
+ * 把失败翻译成一句人话。订阅与节点两处都读同一份地址，错误也该是同一套说法。
+ */
+internal fun Throwable.readableMessage(): String = when (this) {
     is java.net.MalformedURLException -> "地址格式不对"
     is java.net.SocketTimeoutException -> "连接超时"
     is java.net.UnknownHostException -> "域名解析失败"
@@ -353,3 +417,26 @@ private fun Throwable.readableMessage(): String = when (this) {
         }
     } ?: "更新失败"
 }
+
+/**
+ * 读一段文本，超过 [MaxConfigBytes] 就停。
+ *
+ * 不用 `readBytes()`：那是"先整个吞进内存再判断"，配置畸形或地址回了一个大文件时，
+ * 判断那一刻内存已经没了。这里是边读边数。
+ */
+private fun InputStream.readTextCapped(limit: Int = MaxConfigBytes): String {
+    val buffer = ByteArrayOutputStream()
+    val chunk = ByteArray(16 * 1024)
+    while (true) {
+        val read = read(chunk)
+        if (read < 0) break
+        buffer.write(chunk, 0, read)
+        if (buffer.size() > limit) {
+            throw IllegalStateException("配置超过 ${limit / 1024 / 1024}MB，读不了")
+        }
+    }
+    return buffer.toString("UTF-8")
+}
+
+/** 配置体积上限：机场的完整配置能到几兆；再大就不该往内存里整段读了。 */
+private const val MaxConfigBytes = 8 * 1024 * 1024

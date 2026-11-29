@@ -27,6 +27,14 @@ data class Subscription(
     val updatedAt: Long = 0L,
     /** 覆写的 User-Agent；`null` = 用客户端的默认 UA。 */
     val userAgent: String? = null,
+    /**
+     * 当前选中的节点名。
+     *
+     * 存在订阅上而不是单独一张表：一个订阅只有一份"用哪个节点"，它是这条订阅的配置，
+     * 与 [name]、[userAgent] 一样会跟着条目落盘。内核接进来之后，这个字段就是
+     * `patchSelector` 的目标；现在先由界面写、由界面读。
+     */
+    val selectedNode: String? = null,
 ) {
     /** 从哪进来的。只影响「要不要去拉用量」和卡片上那枚小标。 */
     enum class Source { File, Url, Qr }

@@ -55,6 +55,7 @@ internal class SubscriptionStorage(context: Context) {
         put("addedAt", addedAt)
         put("updatedAt", updatedAt)
         userAgent?.let { put("userAgent", it) }
+        selectedNode?.let { put("selectedNode", it) }
         error?.let { put("error", it) }
         traffic?.let {
             put("used", it.used)
@@ -77,6 +78,7 @@ internal class SubscriptionStorage(context: Context) {
             // 老版本写过 auto_update 一类的字段，这里不再读：那个设置已经取消了，
             // 读进来也没有入口能改，留着只会变成一个看不见的开关。
             userAgent = optString("userAgent").takeIf { it.isNotEmpty() },
+            selectedNode = optString("selectedNode").takeIf { it.isNotEmpty() },
             error = optString("error").takeIf { it.isNotEmpty() },
             traffic = if (has("total")) {
                 Traffic(

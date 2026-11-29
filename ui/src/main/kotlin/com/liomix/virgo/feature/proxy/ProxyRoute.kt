@@ -20,6 +20,9 @@ fun ProxyRoute(viewModel: ProxyViewModel = viewModel()) {
         ProxyActions(
             changeMode = viewModel::changeMode,
             changeSort = viewModel::changeSort,
+            selectNode = viewModel::selectNode,
+            reload = viewModel::reload,
+            testDelays = viewModel::testDelays,
         )
     }
 

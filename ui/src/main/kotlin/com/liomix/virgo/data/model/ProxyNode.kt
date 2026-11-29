@@ -19,4 +19,8 @@ data class ProxyNode(
     /** 延迟（毫秒）；`null` = 还没测过。 */
     val delay: Int? = null,
     val selected: Boolean = false,
+    /** 节点地址。只用于测速与内核下发，界面上不显示。 */
+    val server: String = "",
+    /** 节点端口。同上。 */
+    val port: Int = 0,
 )

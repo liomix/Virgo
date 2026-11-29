@@ -3,23 +3,20 @@ package com.liomix.virgo.feature.proxy
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.data.repository.ProxyRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
 import com.liomix.virgo.model.ProxySort
 import com.liomix.virgo.model.TunnelMode
 import com.liomix.virgo.model.sortedFor
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * 代理页的接线层。
@@ -28,16 +25,18 @@ import kotlinx.coroutines.flow.stateIn
  *
  * ## 换订阅为什么是"自动"的
  *
- * 订阅列表在 [SubscriptionRepository] 里是进程内唯一的一份 `StateFlow`。这里不再另存
- * 一份"当前订阅的节点"，而是把「选中 id」与那份列表一起看着：id 变了、或那条订阅被删了，
- * [section] 就换一片 —— 页面没有任何"刷新节点"的动作可调，也就没有忘记调的可能。
+ * 订阅列表在 [SubscriptionRepository] 里、节点在 [ProxyRepository] 里，都是进程内唯一的
+ * 一份。这里不另存"当前订阅的节点"，只把「选中 id」与这两份状态一起看着：id 变了、
+ * 那条订阅被删了、节点拉回来了、测速出了新数 —— 任何一件发生，节段自己重算。
+ * 页面没有任何"刷新节点"的动作可调，也就没有忘记调的可能。
  *
- * 删订阅那种情况是免费得到的：选中的 id 不在了，[currentSubscription] 落到第一条，
- * [flatMapLatest] 跟着换一片。若列表也空了，section 变 `null`，页面回到空状态。
+ * 删订阅那种情况是免费得到的：选中的 id 不在了，[currentSubscription] 落到第一条；
+ * 列表也空了，section 变 `null`，页面回到空状态。
  */
 class ProxyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val subscriptions = SubscriptionRepository.instance(application)
+    private val proxies = ProxyRepository.instance(application)
 
     private val mode = MutableStateFlow(TunnelMode.Rule)
     private val sort = MutableStateFlow(ProxySort.Default)
@@ -52,64 +51,86 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
     private val selectedId = MutableStateFlow<String?>(null)
 
     /** 当前该显示哪条订阅：显式选中优先；它被删了或从没选过，就看第一条。 */
-    private val currentSubscription = combine(subscriptions.items, selectedId) { items, id ->
-        items.firstOrNull { it.id == id } ?: items.firstOrNull()
-    }
-
-    /**
-     * 当前这一片节点区。
-     *
-     * `map { id } + distinctUntilChanged` 是这一段的关键：订阅列表里任何一条的用量刷新
-     * 都会让 `items` 发一次新值，但**那条订阅没换**，不该把节点重新取一遍 —— 否则后台
-     * 每刷一次用量，用户的节点列表就闪一下。
-     *
-     * 只有 id 真的变了，[flatMapLatest] 才取消上一次、换一份新的。取消这件事同样重要：
-     * 来回切得快时，不会有两个订阅的节点先后写进同一个状态。
-     */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val section: Flow<ProxySection?> = currentSubscription
-        .map { it?.id }
-        .distinctUntilChanged()
-        .flatMapLatest { id ->
-            flow {
-                val subscription = subscriptions.items.value.firstOrNull { it.id == id }
-                emit(subscription?.let { ProxySection(it, nodesOf(it)) })
-            }
-        }
-
-    val uiState: StateFlow<ProxyUiState> =
-        combine(mode, sort, section, currentSubscription) { mode, sort, section, subscription ->
-            // section 与 subscription 是两条流：切换的那一帧可能一个新、一个旧。
-            // id 对不上就先当作没有节点 —— 宁可空一帧，也不要把上一个订阅的节点挂在
-            // 新订阅的名字下面（那会让人以为新订阅里就是这些节点）。
-            val nodes = section
-                ?.takeIf { it.subscription.id == subscription?.id }
-                ?.nodes
-                .orEmpty()
-
-            ProxyUiState(
-                mode = mode,
-                sort = sort,
-                section = subscription?.let { ProxySection(it, nodes.sortedFor(sort)) },
-            )
+    private val currentSubscription: StateFlow<Subscription?> =
+        combine(subscriptions.items, selectedId) { items, id ->
+            items.firstOrNull { it.id == id } ?: items.firstOrNull()
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(StopTimeoutMs),
-            // 首帧直接从仓库的当前值算：切到这一页时列表早就加载好了，
-            // 不要先给一帧 "null" 再跳成内容。
-            initialValue = ProxyUiState().let { initial ->
-                val subscription = subscriptions.items.value.firstOrNull()
-                initial.copy(
-                    section = subscription?.let {
-                        ProxySection(it, nodesOf(it).sortedFor(initial.sort))
-                    },
+            // 不在页面里也要跟着变：切走之后订阅被改了，切回来不能还是旧的。
+            started = SharingStarted.Eagerly,
+            initialValue = subscriptions.items.value.firstOrNull(),
+        )
+
+    init {
+        // 换订阅 → 让仓库把它的节点准备好（有缓存时是空操作）。
+        // 放在 init 里而不是界面里：这是数据的事，页面不该负责"记得去加载"。
+        viewModelScope.launch {
+            currentSubscription
+                .map { it?.id }
+                .distinctUntilChanged()
+                .collect { id ->
+                    subscriptions.items.value.firstOrNull { it.id == id }
+                        ?.let(proxies::ensureLoaded)
+                }
+        }
+    }
+
+    val uiState: StateFlow<ProxyUiState> = combine(
+        mode,
+        sort,
+        currentSubscription,
+        proxies.snapshots,
+    ) { mode, sort, subscription, snapshots ->
+        val snapshot = subscription?.let { snapshots[it.id] }
+
+        ProxyUiState(
+            mode = mode,
+            sort = sort,
+            section = subscription?.let { current ->
+                ProxySection(
+                    subscription = current,
+                    nodes = snapshot?.nodes.orEmpty()
+                        // 选中是订阅上的一个字段（用户的选择），节点清单是配置的（服务端给的事实），
+                        // 两者在这里才会合。
+                        .map { node -> node.copy(selected = node.name == current.selectedNode) }
+                        .sortedFor(sort),
+                    // 还没有快照 = 刚开始读。当成"加载中"，界面才不会先闪一下"没有节点"。
+                    loading = snapshot?.loading ?: true,
+                    error = snapshot?.error,
+                    testing = snapshot?.testing,
                 )
             },
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(StopTimeoutMs),
+        initialValue = initialState(),
+    )
 
     /** 换一片节点区。订阅那边的「选中」做好之后，由它来调这里。 */
     fun selectSubscription(id: String?) {
         selectedId.value = id
+    }
+
+    /**
+     * 选中一个节点。
+     *
+     * 写进订阅数据（落盘），节点清单不动 —— 选中不是"重新拉一次配置"的理由。
+     * 接上内核之后，这里要在写盘之后补一次 `patchSelector`。
+     */
+    fun selectNode(name: String) {
+        val subscription = currentSubscription.value ?: return
+        viewModelScope.launch { subscriptions.selectNode(subscription.id, name) }
+    }
+
+    /** 重新读一次配置（错误页上的"重试"）。 */
+    fun reload() {
+        currentSubscription.value?.let(proxies::reload)
+    }
+
+    /** 测一遍这一片节点的延迟。已经在测时仓库自己会忽略。 */
+    fun testDelays() {
+        currentSubscription.value?.let(proxies::testDelays)
     }
 
     /**
@@ -128,15 +149,16 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
         sort.value = next
     }
 
-    /**
-     * 一个订阅的节点。
-     *
-     * 现在恒为空：节点是内核的运行时数据（`Clash.queryGroup`），UI 还没接服务层。
-     * 这里不造占位节点 —— 卡片、排序、换订阅的联动都已经就位，等真数据从这里进来，
-     * 页面一行都不用改。
-     */
-    @Suppress("UNUSED_PARAMETER")
-    private fun nodesOf(subscription: Subscription): List<ProxyNode> = emptyList()
+    private fun initialState(): ProxyUiState {
+        val subscription = currentSubscription.value
+        return ProxyUiState(
+            mode = mode.value,
+            sort = sort.value,
+            section = subscription?.let {
+                ProxySection(subscription = it, nodes = emptyList(), loading = true)
+            },
+        )
+    }
 
     private companion object {
         /** 页面切走超过这个时间就停止收集，回来再重新订阅。与订阅页同一个值。 */
