@@ -3,15 +3,13 @@ package com.liomix.virgo.feature.subscription.component
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -30,31 +28,35 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.component.BasePop
+import com.liomix.virgo.component.BottomPop
 import com.liomix.virgo.component.Button
 import com.liomix.virgo.component.ButtonStyle
 import com.liomix.virgo.component.InputBox
 import com.liomix.virgo.component.LottieIcon
+import com.liomix.virgo.designsystem.Motion
 import com.liomix.virgo.designsystem.Space
 import com.liomix.virgo.ui.R
+import kotlinx.coroutines.delay
 
 /**
- * 导入配置的居中弹层：三个入口，选了链接之后在原地换成表单。
+ * 导入配置：先选一条路（居中弹层），选了链接再换成填表（底部面板）。
  *
- * ## 为什么导入走 [BasePop]，编辑走 `BottomPop`
+ * ## 为什么分两层，而不是在一个弹层里换内容
  *
- * 导入是「选一条路」——三个选项、一眼看完、选完就走，居中正好；编辑是「填一张表」——
- * 四个字段、要看上下文、随时想收起键盘，底部面板才放得下。
- * 两种浮层不是二选一，是各管各的一端。
+ * 两者的体量差得太多。三个入口是「选一条」——轻、短、居中一眼看完；填地址要键盘、
+ * 要滚动、要能拖走，是底部面板的活。硬塞进同一个小框里，第二步会被键盘顶出屏幕。
  *
- * ## 为什么表单不另开一层
+ * 分层的代价是交接：关掉一个再升起另一个，中间那一瞬两个遮罩会叠在一起，画面会
+ * 突然暗一下。所以第二步不是立刻打开，而是等第一步的遮罩淡完（[HandoffMs]）。
+ * 这一步的等待是看得见的顺序，不是卡顿。
  *
- * 「填地址」是「从链接导入」的下一步，不是另一件事。再叠一层，用户就得记
- * 「我是在第二层，返回会退到哪」。换内容而不是叠层，返回一次就回到列表。
+ * ## 为什么表单不叠在入口之上
  *
- * 每次关闭都会清空输入：下次打开是从头选，而不是接着上次那半条地址。
+ * 叠着的话用户要记「我在第几层、返回会退到哪」。换成两个并列的层之后，每一层都只有
+ * 一个「返回」：底部面板往下拖就回到列表，不需要先退回入口再退一次。
  *
  * @param onPickFile 交给系统文件选择器
- * @param onImportUrl 表单已确认：地址、名称（可空）、自动更新间隔（小时，0 = 从不）、UA（可空）
+ * @param onImportUrl 表单已确认：地址、名称（可空）、UA（可空）
  * @param onScan 打开扫码
  */
 @Composable
@@ -62,64 +64,80 @@ fun ImportPop(
     visible: Boolean,
     onDismiss: () -> Unit,
     onPickFile: () -> Unit,
-    onImportUrl: (url: String, name: String?, autoUpdateHours: Int, userAgent: String?) -> Unit,
+    onImportUrl: (url: String, name: String?, userAgent: String?) -> Unit,
     onScan: () -> Unit,
 ) {
-    var step by remember { mutableStateOf(Step.Choose) }
+    var stage by remember { mutableStateOf(Stage.Closed) }
+    var formOpen by remember { mutableStateOf(false) }
+
     var url by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
-    var autoUpdateHours by remember { mutableStateOf("") }
     var userAgent by remember { mutableStateOf("") }
 
-    // 关掉就回到第一步：下次打开看到的是「从哪导入」，而不是上次留下的输入框。
     LaunchedEffect(visible) {
-        if (!visible) {
-            step = Step.Choose
+        if (visible) {
+            stage = Stage.Choosing
+        } else {
+            stage = Stage.Closed
+            formOpen = false
+        }
+    }
+
+    // 交接：入口那层的遮罩淡完再升面板，避免两片半透明黑叠加成一次「变暗」。
+    LaunchedEffect(stage) {
+        if (stage == Stage.Form) {
+            delay(HandoffMs)
+            formOpen = true
+        }
+    }
+
+    // 收起面板就清空：下次打开是从头填，而不是接着上次那半条地址。
+    LaunchedEffect(formOpen) {
+        if (!formOpen) {
             url = ""
             name = ""
-            autoUpdateHours = ""
             userAgent = ""
         }
     }
 
-    BasePop(visible = visible, onDismiss = onDismiss) {
-        when (step) {
-            Step.Choose -> ChooseStep(
-                onPickFile = {
-                    onDismiss()
-                    onPickFile()
-                },
-                onImportLink = { step = Step.Form },
-                onScan = {
-                    onDismiss()
-                    onScan()
-                },
-            )
+    BasePop(
+        visible = visible && stage == Stage.Choosing,
+        onDismiss = onDismiss,
+    ) {
+        ChooseStep(
+            onPickFile = {
+                onDismiss()
+                onPickFile()
+            },
+            onImportLink = { stage = Stage.Form },
+            onScan = {
+                onDismiss()
+                onScan()
+            },
+        )
+    }
 
-            Step.Form -> FormStep(
-                url = url,
-                onUrlChange = { url = it },
-                name = name,
-                onNameChange = { name = it },
-                autoUpdateHours = autoUpdateHours,
-                onAutoUpdateChange = { autoUpdateHours = it },
-                userAgent = userAgent,
-                onUserAgentChange = { userAgent = it },
-                onBack = { step = Step.Choose },
-                onSubmit = {
-                    val address = url.trim()
-                    if (address.isNotEmpty()) {
-                        onDismiss()
-                        onImportUrl(
-                            address,
-                            name.trim().takeIf { it.isNotEmpty() },
-                            autoUpdateHours.toHours(),
-                            userAgent.trim().takeIf { it.isNotEmpty() },
-                        )
-                    }
-                },
-            )
-        }
+    BottomPop(expanded = formOpen, onDismissRequest = onDismiss) {
+        FormStep(
+            url = url,
+            onUrlChange = { url = it },
+            name = name,
+            onNameChange = { name = it },
+            userAgent = userAgent,
+            onUserAgentChange = { userAgent = it },
+            onCancel = onDismiss,
+            onSubmit = {
+                val address = url.trim()
+                if (address.isNotEmpty()) {
+                    onDismiss()
+                    onImportUrl(
+                        address,
+                        name.trim().takeIf { it.isNotEmpty() },
+                        userAgent.trim().takeIf { it.isNotEmpty() },
+                    )
+                }
+            },
+        )
     }
 }
 
@@ -149,7 +167,7 @@ private fun ChooseStep(
             iconSize = LinkIconSize,
             iconZoom = LinkZoom,
             title = "从链接导入",
-            subtitle = "粘贴订阅地址，可配置名称与自动更新",
+            subtitle = "粘贴订阅地址，可填名称与 UA",
             onClick = onImportLink,
         )
         OptionRow(
@@ -164,84 +182,65 @@ private fun ChooseStep(
 }
 
 /**
- * 表单：地址、名称、自动更新的间隔、UA。
+ * 表单：地址、名称、UA。
  *
- * 四行字段比面板高时会滚动（键盘弹起时尤其）—— 标题与按钮留在原处，只有字段那一列滚，
- * 用户不会滚着滚着把「导入」滚没了。
+ * 面板高度随内容走，键盘弹起时 `BottomPop` 会把内容顶上去；这里只要保证
+ * 内容比一屏高时能滚（三个字段 + 按钮在窄屏横屏下会超）。
  */
 @Composable
-private fun FormStep(
+private fun ColumnScope.FormStep(
     url: String,
     onUrlChange: (String) -> Unit,
     name: String,
     onNameChange: (String) -> Unit,
-    autoUpdateHours: String,
-    onAutoUpdateChange: (String) -> Unit,
     userAgent: String,
     onUserAgentChange: (String) -> Unit,
-    onBack: () -> Unit,
+    onCancel: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    Text(
-        text = "从链接导入",
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-    Spacer(Modifier.height(Space.md))
-
     Column(
         modifier = Modifier
-            .heightIn(max = FormMaxHeight)
-            .verticalScroll(rememberScrollState()),
+            .fillMaxWidth()
+            .padding(horizontal = Space.xl)
+            .padding(bottom = Space.xxl),
     ) {
+        Text(
+            text = "从链接导入",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(Space.md))
+
         InputBox(
             value = url,
             onValueChange = onUrlChange,
             label = "订阅地址",
+            placeholder = "https://…",
             keyboardType = KeyboardType.Uri,
             imeAction = ImeAction.Next,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
         Spacer(Modifier.height(Space.md))
         InputBox(
             value = name,
             onValueChange = onNameChange,
             label = "名称（可选）",
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-        Spacer(Modifier.height(Space.md))
-        InputBox(
-            value = autoUpdateHours,
-            // 只收数字：这个字段存的是小时数，字母进来没法解释，也没法保存。
-            onValueChange = { input -> onAutoUpdateChange(input.filter { it.isDigit() }) },
-            label = "自动更新间隔",
-            suffix = "小时",
-            keyboardType = KeyboardType.Number,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-        Spacer(Modifier.height(Space.xs))
-        Text(
-            text = "留空或 0 表示不自动更新 · 可填任意小时数",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(Space.md))
         InputBox(
             value = userAgent,
             onValueChange = onUserAgentChange,
             label = "User-Agent（可选）",
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
-    }
 
-    Spacer(Modifier.height(Space.lg))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        Button(text = "返回", onClick = onBack, style = ButtonStyle.Text)
-        Spacer(Modifier.width(Space.xs))
-        Button(text = "导入", onClick = onSubmit, enabled = url.isNotBlank())
+        Spacer(Modifier.height(Space.lg))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Button(text = "取消", onClick = onCancel, style = ButtonStyle.Text)
+            Spacer(Modifier.width(Space.xs))
+            Button(text = "导入", onClick = onSubmit, enabled = url.isNotBlank())
+        }
     }
 }
 
@@ -297,12 +296,6 @@ private fun OptionRow(
     }
 }
 
-/** 间隔输入框里的文字 → 小时数。空、非数字、负数都落回 0（= 从不）。 */
-internal fun String.toHours(): Int = trim().toIntOrNull()?.coerceIn(0, MaxAutoUpdateHours) ?: 0
-
-/** 与 `SubscriptionRepository` 的上限一致：一周。更长的间隔没有哪家机场这么发。 */
-internal const val MaxAutoUpdateHours = 24 * 7
-
 // 三枚素材的图形各自占画布多少：读 json 的图层变换，逐帧算可见边界（含描边宽度），
 // 取**末帧** —— 播完停住的那一帧才是用户一直看着的那张图。分母是画布长边，
 // 因为 ContentScale.Fit 把长边装进 size，长边正好等于 size。
@@ -325,8 +318,13 @@ private val FolderIconSize = 30.dp
 private val LinkIconSize = 21.dp
 private val QrIconSize = 24.dp
 
-/** 字段那一列的最高高度：再高就让它在里面滚，别把面板顶出屏幕。 */
-private val FormMaxHeight = 320.dp
+/**
+ * 关掉入口、升起面板之间留的空档。
+ *
+ * 取 `Motion.Fast`（120ms）再宽裕一点：那正是入口那层遮罩淡完的时间，早一帧打开就会
+ * 看到两片黑叠在一起，晚太多又显得卡。
+ */
+private const val HandoffMs = Motion.Fast + 60L
 
-/** 弹层当前停在哪一步。 */
-private enum class Step { Choose, Form }
+/** 导入流程停在哪一步。 */
+private enum class Stage { Closed, Choosing, Form }

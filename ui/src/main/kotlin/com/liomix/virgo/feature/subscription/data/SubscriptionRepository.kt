@@ -50,23 +50,22 @@ class SubscriptionRepository(context: Context) {
      * @param url 订阅地址，或本地文件的 `content://` 地址
      * @param source 从哪进来的，决定要不要立刻去拉用量
      * @param name 已知的显示名（本地文件用文件名）；`null` 时按地址推一个
-     * @param autoUpdateHours 自动更新间隔（小时）；`0` = 从不
      * @param userAgent 覆写的 UA；`null` = 用默认 UA
-     * @return 新加的那条；地址已存在时返回已有的那条（不重复添加）
+     * @return 加进去了（[ImportOutcome.Added]）、已经在列表里（[ImportOutcome.Duplicate]）、
+     *   或者地址是空的（[ImportOutcome.Invalid]）
      */
     suspend fun import(
         url: String,
         source: Subscription.Source,
         name: String? = null,
-        autoUpdateHours: Int = 0,
         userAgent: String? = null,
-    ): Subscription? {
-        val address = url.trim()
-        if (address.isEmpty()) return null
+    ): ImportOutcome {
+        val address = normalized(url)
+        if (address.isEmpty()) return ImportOutcome.Invalid
 
         val created = writeLock.withLock {
             val existing = _items.value.firstOrNull { it.url == address }
-            if (existing != null) return@withLock null
+            if (existing != null) return@withLock ImportOutcome.Duplicate(existing)
 
             val entry = Subscription(
                 id = UUID.randomUUID().toString(),
@@ -74,21 +73,23 @@ class SubscriptionRepository(context: Context) {
                 url = address,
                 source = source,
                 addedAt = System.currentTimeMillis(),
-                autoUpdateHours = autoUpdateHours.coerceIn(0, MaxAutoUpdateHours),
                 userAgent = userAgent?.trim()?.takeIf { it.isNotEmpty() },
             )
             persist(_items.value + entry)
-            entry
+            ImportOutcome.Added(entry)
         }
 
         // 本地文件没有用量可问，别的都去问一次。
-        val target = created ?: return _items.value.firstOrNull { it.url == address }
-        if (source != Subscription.Source.File) refresh(target.id)
-        return target
+        val added = created as? ImportOutcome.Added ?: return created
+        if (source != Subscription.Source.File) refresh(added.subscription.id)
+        // 拉取的结果写在条目上，返回最新的那一份，调用方才能把「加进去了但更新失败」说清楚。
+        return ImportOutcome.Added(
+            _items.value.firstOrNull { it.id == added.subscription.id } ?: added.subscription,
+        )
     }
 
     /** 从一个 `content://` 文件导入。名字取文件名，取不到就用地址尾巴。 */
-    suspend fun importFile(uri: Uri): Subscription? = import(
+    suspend fun importFile(uri: Uri): ImportOutcome = import(
         url = uri.toString(),
         source = Subscription.Source.File,
         name = displayNameOf(uri),
@@ -114,42 +115,47 @@ class SubscriptionRepository(context: Context) {
      * 不是「这张卡不要标题」。
      *
      * 改完立刻拉一次：地址与 UA 都可能被改动，旧用量已经不能代表这条新订阅了。
+     *
+     * @return 存下去了没有。地址为空、或这条已经被删掉了，都是 `false`
      */
     suspend fun update(
         id: String,
         name: String,
         url: String,
-        autoUpdateHours: Int,
         userAgent: String?,
-    ) {
-        val address = url.trim()
-        if (address.isEmpty()) return
+    ): Boolean {
+        val address = normalized(url)
+        if (address.isEmpty()) return false
 
-        writeLock.withLock {
-            if (_items.value.none { it.id == id }) return@withLock
+        val saved = writeLock.withLock {
+            if (_items.value.none { it.id == id }) return@withLock false
             persist(
                 _items.value.map { item ->
                     if (item.id != id) return@map item
                     item.copy(
                         name = name.trim().takeIf { it.isNotEmpty() } ?: defaultName(address),
                         url = address,
-                        autoUpdateHours = autoUpdateHours.coerceIn(0, MaxAutoUpdateHours),
                         userAgent = userAgent?.trim()?.takeIf { it.isNotEmpty() },
                     )
                 },
             )
+            true
         }
-        refresh(id)
+        if (saved) refresh(id)
+        return saved
     }
 
     /**
      * 去服务端问一次用量。
      *
      * 失败时保留上一次的数字，只把原因记在 `error` 上 —— 清空数字会让用户以为套餐归零了。
+     *
+     * @return 更新后的条目；id 不存在时 `null`。调用方读它的 `error` 就知道这次成没成
      */
-    suspend fun refresh(id: String) {
-        val target = _items.value.firstOrNull { it.id == id } ?: return
-        if (target.source == Subscription.Source.File) return
+    suspend fun refresh(id: String): Subscription? {
+        val target = _items.value.firstOrNull { it.id == id } ?: return null
+        // 本地文件没有服务端可问，直接把它原样交回去。
+        if (target.source == Subscription.Source.File) return target
 
         val result = runCatching { fetch(target.url, target.userAgent) }
             .getOrElse { FetchResult.Failure(it.readableMessage()) }
@@ -171,23 +177,7 @@ class SubscriptionRepository(context: Context) {
                 },
             )
         }
-    }
-
-    /**
-     * 进页面时补拉一遍「该更新了」的订阅。
-     *
-     * 这里没有常驻调度器 —— 那要等服务层接管后台任务。在界面切回来的时候顺手补一次，
-     * 是当下能兑现「自动更新」这个设置的最小实现；间隔没到的条目一个请求都不发。
-     * 串行跑：几十条订阅同时发请求既没必要，也会让服务端把我们当刷子。
-     */
-    suspend fun refreshStale() {
-        val now = System.currentTimeMillis()
-        val due = _items.value.filter { item ->
-            item.source != Subscription.Source.File &&
-                item.autoUpdateHours > 0 &&
-                (item.updatedAt == 0L || now - item.updatedAt >= item.autoUpdateHours * MillisPerHour)
-        }
-        due.forEach { refresh(it.id) }
+        return _items.value.firstOrNull { it.id == id }
     }
 
     private suspend fun persist(items: List<Subscription>) {
@@ -203,6 +193,8 @@ class SubscriptionRepository(context: Context) {
             connection.instanceFollowRedirects = true
             // 有些机场按 UA 分线路，覆写必须真的发出去，否则这个设置只是个摆设。
             connection.setRequestProperty("User-Agent", userAgent ?: UserAgent)
+            // 少数 CDN 把「没有 Accept 头」当成脚本请求直接 403。
+            connection.setRequestProperty("Accept", "*/*")
             try {
                 val code = connection.responseCode
                 if (code !in 200..299) return@withContext FetchResult.Failure("服务端返回 $code")
@@ -227,6 +219,19 @@ class SubscriptionRepository(context: Context) {
             ?: address.substringAfterLast('/').takeIf { it.isNotEmpty() }
             ?: address
 
+    /**
+     * 补全协议头。
+     *
+     * 用户贴地址时经常省掉 `https://`（浏览器里本来也不显示）。`URL("a.com/x")` 会直接
+     * 抛 MalformedURLException，用户看到的是「更新失败」，而地址本身是好的。
+     * 已经有协议的一律不动 —— 包括 `content://` 这种本地文件的地址。
+     */
+    private fun normalized(address: String): String {
+        val trimmed = address.trim()
+        if (trimmed.isEmpty() || trimmed.contains("://")) return trimmed
+        return "https://$trimmed"
+    }
+
     private sealed interface FetchResult {
         data class Success(val title: String?, val traffic: Traffic?) : FetchResult
         data class Failure(val reason: String) : FetchResult
@@ -234,13 +239,33 @@ class SubscriptionRepository(context: Context) {
 
     private companion object {
         const val TimeoutMs = 8_000
-        const val UserAgent = "Virgo/1.0 (Android)"
 
-        /** 自动更新间隔的上限（一周）：更大的值没有意义，也没有哪家机场这样发订阅。 */
-        const val MaxAutoUpdateHours = 24 * 7
-
-        const val MillisPerHour = 3_600_000L
+        /**
+         * 默认 UA。
+         *
+         * 不用自家名字：绝大多数机场按 UA 决定回哪一版配置，一个没见过的客户端会被
+         * 当成浏览器，回一堆 HTML 或直接 403。这里沿用这个客户端系的标识 ——
+         * 我们只读响应头，不解析正文，标识的作用只是「让它给」。
+         */
+        const val UserAgent = "ClashMetaForAndroid/2.11.37"
     }
+}
+
+/**
+ * 导入的结果。
+ *
+ * 三态而不是「成功返回对象、失败返回 null」：调用方要靠它决定提示哪一句。
+ * 「已经在列表里」和「地址是空的」是两件事，用同一个 `null` 表示，就只能猜。
+ */
+sealed interface ImportOutcome {
+    /** 新加进去了。`subscription.error` 非空表示加进去了但第一次拉取失败。 */
+    data class Added(val subscription: Subscription) : ImportOutcome
+
+    /** 这条地址已经在列表里，没有重复添加。 */
+    data class Duplicate(val subscription: Subscription) : ImportOutcome
+
+    /** 地址是空的（或只有空格）。 */
+    data object Invalid : ImportOutcome
 }
 
 /**
@@ -289,9 +314,18 @@ private fun String.decodeHeader(): String {
 }
 
 private fun Throwable.readableMessage(): String = when (this) {
+    is java.net.MalformedURLException -> "地址格式不对"
     is java.net.SocketTimeoutException -> "连接超时"
     is java.net.UnknownHostException -> "域名解析失败"
     is java.net.ConnectException -> "连不上服务器"
     is javax.net.ssl.SSLException -> "证书校验失败"
-    else -> message?.take(40) ?: "更新失败"
+    else -> message?.let { text ->
+        // 明文被拦时系统原话是 "Cleartext HTTP traffic to x not permitted"，
+        // 直译过来没人看得懂 —— 换成「该怎么办」。
+        if (text.contains("Cleartext", ignoreCase = true)) {
+            "该地址是 http，系统不允许明文流量"
+        } else {
+            text.take(40)
+        }
+    } ?: "更新失败"
 }

@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AcceptsUserCertificates">
-    <base-config>
+    <!--
+        订阅地址里 http 仍占相当一部分：机场的分享链接、自建面板、内网地址都可能是明文。
+        targetSdk 28 起系统默认禁止明文流量，这类地址会直接抛 "Cleartext ... not permitted"，
+        用户看到的就是「明明能访问，客户端却说连不上」。这是代理客户端，放宽这一条是必要的。
+    -->
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
             <certificates src="user" />

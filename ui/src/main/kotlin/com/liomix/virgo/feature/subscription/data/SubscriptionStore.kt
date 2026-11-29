@@ -52,7 +52,6 @@ internal class SubscriptionStore(context: Context) {
         put("source", source.name)
         put("addedAt", addedAt)
         put("updatedAt", updatedAt)
-        put("autoUpdateHours", autoUpdateHours)
         userAgent?.let { put("userAgent", it) }
         error?.let { put("error", it) }
         traffic?.let {
@@ -73,8 +72,8 @@ internal class SubscriptionStore(context: Context) {
                 .getOrDefault(Subscription.Source.Url),
             addedAt = optLong("addedAt"),
             updatedAt = optLong("updatedAt"),
-            // 老版本没有这两个字段：缺 autoUpdate 是「从不」，缺 UA 是「用默认 UA」，都不用迁移。
-            autoUpdateHours = optInt("autoUpdateHours", 0),
+            // 老版本写过 auto_update 一类的字段，这里不再读：那个设置已经取消了，
+            // 读进来也没有入口能改，留着只会变成一个看不见的开关。
             userAgent = optString("userAgent").takeIf { it.isNotEmpty() },
             error = optString("error").takeIf { it.isNotEmpty() },
             traffic = if (has("total")) {

@@ -23,11 +23,6 @@ fun SubscriptionRoute(viewModel: SubscriptionViewModel = viewModel()) {
         viewModel.messages.collect { message -> toast(message) }
     }
 
-    // 进页面补一次：间隔已到的订阅在后台静默更新，用户看到的数字不会停在几天前。
-    LaunchedEffect(viewModel) {
-        viewModel.refreshStale()
-    }
-
     // 七个动作在这里装一次并记住：里面是方法引用，每次重组新建一份会把手势、effect
     // 的 key 全部换掉，正在拖动的卡片会当场停下。
     val actions = remember(viewModel) {

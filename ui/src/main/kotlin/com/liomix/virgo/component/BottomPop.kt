@@ -1,6 +1,5 @@
 package com.liomix.virgo.component
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.imePadding
@@ -90,11 +89,12 @@ fun BottomPop(
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = BottomPopDefaults.ScrimAlpha),
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
-        // 面板里有输入框。键盘弹起时把内容顶到键盘之上 —— 面板本身贴底，
-        // 交给 inset 的效果就是「内容跟着键盘抬起来」。
-        Box(modifier = Modifier.imePadding()) {
-            Column(content = content)
-        }
+        PopWindowChrome()
+
+        // 键盘：窗口已被调成「不随键盘缩放」（见 [PopWindowChrome]），所以由这里的
+        // imePadding 把内容顶上去。窗口不缩放 + 只改这一层 padding = 键盘动画期间
+        // 只有一次布局；之前窗口自己也缩，两套尺寸每帧各变一次，就是「一唤键盘就卡」。
+        Column(modifier = Modifier.imePadding(), content = content)
     }
 }
 

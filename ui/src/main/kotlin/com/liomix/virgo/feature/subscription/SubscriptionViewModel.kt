@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.liomix.virgo.feature.subscription.data.ImportOutcome
 import com.liomix.virgo.feature.subscription.data.Subscription
 import com.liomix.virgo.feature.subscription.data.SubscriptionRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -30,36 +32,42 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
     private val repository = SubscriptionRepository(application)
     private val importing = MutableStateFlow(false)
 
+    /** 正在刷新的条目。界面靠它决定哪张卡的刷新图标该转。 */
+    private val refreshing = MutableStateFlow<Set<String>>(emptySet())
+
     val uiState: StateFlow<SubscriptionUiState> =
-        combine(repository.items, importing) { items, busy ->
-            SubscriptionUiState(items = items, importing = busy)
+        combine(repository.items, importing, refreshing) { items, busy, spinning ->
+            SubscriptionUiState(items = items, importing = busy, refreshing = spinning)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(StopTimeoutMs),
-            initialValue = SubscriptionUiState(items = repository.items.value),
+            initialValue = SubscriptionUiState(
+                items = repository.items.value,
+                refreshing = refreshing.value,
+            ),
         )
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     /**
      * 从链接导入。
      *
-     * 名称、自动更新、UA 都是**导入时**的配置：它们描述「这条订阅以后怎么用」，
+     * 名称与 UA 是**导入时**的配置：它们描述「这条订阅以后怎么拉」，
      * 而不是「这一次拉取怎么发」。所以它们跟着条目落盘，而不是留在页面状态里。
      */
     fun importUrl(
         url: String,
         name: String? = null,
-        autoUpdateHours: Int = 0,
         userAgent: String? = null,
     ) = importing {
-        repository.import(
-            url = url,
-            source = Subscription.Source.Url,
-            name = name,
-            autoUpdateHours = autoUpdateHours,
-            userAgent = userAgent,
+        report(
+            repository.import(
+                url = url,
+                source = Subscription.Source.Url,
+                name = name,
+                userAgent = userAgent,
+            ),
         )
     }
 
@@ -71,23 +79,27 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
      */
     fun importQr(text: String) = importing {
         if (text.startsWith("http://") || text.startsWith("https://")) {
-            repository.import(text, Subscription.Source.Qr)
+            report(repository.import(text, Subscription.Source.Qr))
         } else {
-            _messages.tryEmit("这个二维码里不是订阅地址")
-            null
+            say("这个二维码里不是订阅地址")
         }
     }
 
     fun importFile(uri: Uri) = importing {
-        repository.importFile(uri)
+        report(repository.importFile(uri))
     }
 
+    /** 拖动换位不发提示：位置本身就在眼前，多说一句只是噪音。 */
     fun move(from: Int, to: Int) {
         viewModelScope.launch { repository.move(from, to) }
     }
 
     fun remove(id: String) {
-        viewModelScope.launch { repository.remove(id) }
+        val name = repository.items.value.firstOrNull { it.id == id }?.name
+        viewModelScope.launch {
+            repository.remove(id)
+            say(if (name != null) "已删除「$name」" else "已删除")
+        }
     }
 
     /** 保存编辑面板里的改动。与导入不同，这里不点 [importing]：面板已经收起，用户不需要等。 */
@@ -95,29 +107,71 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
         id: String,
         name: String,
         url: String,
-        autoUpdateHours: Int,
         userAgent: String?,
     ) {
         viewModelScope.launch {
-            repository.update(id, name, url, autoUpdateHours, userAgent)
+            val saved = repository.update(id, name, url, userAgent)
+            say(if (saved) "已保存" else "地址不能为空")
         }
     }
 
-    /** 手动拉一次用量：卡片上的数字是缓存的，用户点「立即更新」就是想看此刻的。 */
+    /**
+     * 手动拉一次用量。
+     *
+     * 先把 id 记进 [refreshing] 再发起请求：图标要在按下的一瞬间就开始转，
+     * 等请求回来了才转，用户会以为没点上。结束（成功或失败）一定要抹掉 ——
+     * 否则那张卡会一直转下去。
+     *
+     * 结果也一定说出来：卡片上的数字变化很轻微，不说一句用户不知道这次点有没有用。
+     */
     fun refresh(id: String) {
-        viewModelScope.launch { repository.refresh(id) }
+        if (id in refreshing.value) return
+        viewModelScope.launch {
+            refreshing.update { it + id }
+            try {
+                val item = repository.refresh(id)
+                when {
+                    item == null -> say("这条已经不在列表里了")
+                    item.source == Subscription.Source.File -> say("本地订阅没有服务端可更新")
+                    item.error == null -> say("已更新「${item.name}」")
+                    else -> say("更新失败：${item.error}")
+                }
+            } finally {
+                refreshing.update { it - id }
+            }
+        }
     }
 
     /**
-     * 补拉「该更新了」的订阅。进页面时调一次，不点亮 [importing] ——
-     * 它发生在后台，不该让用户以为自己在等什么。
+     * 导入结果 → 一句话。
+     *
+     * 「加进去了但第一次没拉到」和「加进去了」要分开说：前者列表里会多一张标着错误的卡，
+     * 不说清楚，用户会以为整个导入失败了，然后去点第二次。
      */
-    fun refreshStale() {
-        viewModelScope.launch { repository.refreshStale() }
+    private fun report(outcome: ImportOutcome) {
+        when (outcome) {
+            ImportOutcome.Invalid -> say("地址不能为空")
+            is ImportOutcome.Duplicate -> say("「${outcome.subscription.name}」已经在列表里了")
+            is ImportOutcome.Added -> {
+                val item = outcome.subscription
+                val reason = item.error
+                say(
+                    if (reason == null) {
+                        "已添加「${item.name}」"
+                    } else {
+                        "已添加「${item.name}」，但更新失败：$reason"
+                    },
+                )
+            }
+        }
+    }
+
+    private fun say(text: String) {
+        _messages.tryEmit(text)
     }
 
     /** 导入期间点亮 [importing]；结束后一定要熄掉，否则界面会一直停在「处理中」。 */
-    private fun importing(block: suspend () -> Subscription?) {
+    private fun importing(block: suspend () -> Unit) {
         viewModelScope.launch {
             importing.value = true
             try {

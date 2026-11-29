@@ -1,7 +1,5 @@
 package com.liomix.virgo.component
 
-import android.graphics.Color as AndroidColor
-import android.graphics.drawable.ColorDrawable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -26,11 +24,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import com.liomix.virgo.designsystem.Motion
 import com.liomix.virgo.designsystem.Space
 
@@ -117,7 +113,7 @@ fun BasePop(
     ) {
         // 系统给 Dialog 的那层 dim 要关掉：我们自己在框内画遮罩，两层叠起来会黑一倍，
         // 而且 dim 是「窗口一出现就到位」的，没有渐入 —— 那一下正是打开时的闪黑。
-        DialogWindowChrome()
+        PopWindowChrome()
 
         Box(
             modifier = modifier
@@ -166,26 +162,6 @@ fun BasePop(
                 content = content,
             )
         }
-    }
-}
-
-/**
- * 抹掉系统给 Dialog 窗口自带的装饰。
- *
- * 两件事：**dim** 与**窗口底色**。Compose 的 `Dialog` 默认带一层系统 dim，
- * 它是窗口出现的那一刻就满格的 —— 我们自己的遮罩还要从 0 渐入，两层叠在一起，
- * 打开的头几帧会看到一块不透光的黑区闪过去。关掉之后只留我们这一层，才谈得上渐变。
- *
- * Dialog 的窗口对象只能从内容自己的父 View 拿：`LocalView` 在 Dialog 里就是那个
- * 挂载点，它的 parent 实现了 [DialogWindowProvider]。
- */
-@Composable
-private fun DialogWindowChrome() {
-    val view = LocalView.current
-    LaunchedEffect(view) {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
-        window.setDimAmount(0f)
-        window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
     }
 }
 

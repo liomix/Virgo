@@ -1,6 +1,9 @@
 package com.liomix.virgo.component
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -12,32 +15,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.liomix.virgo.designsystem.Space
 
 /**
- * 输入框：一条描边的圆角框 + 一个会浮起来的标签。
+ * 输入框：框上方一行小字，框里一条 1dp 描边。
  *
- * ## 它是一层「只调色」的封装
+ * ## 标签为什么在框外
  *
- * 形态就是 Material 的 outlined text field：描边、16dp 圆角、标签在聚焦或有值时缩到
- * 0.8 并压到描边上、背后垫一块容器色把线咬断。这套行为由 `OutlinedTextField` 完整提供 ——
- * 标签动画、光标、选区、输入法、无障碍语义，一个不少。
+ * 试过 Material 那种「标签浮到描边上、背后垫一块底色把线咬断」的做法，问题在底色：
+ * outlined 输入框是靠**容器色**盖住描边的，容器色不透明，标签背后就是一块比周围更实的
+ * 小方块；容器色若透明，描边又从字后面穿过去。面板本身是半透明的，这两条都露馅 ——
+ * 用户看到的就是「字上去了，还带了个底」。
  *
- * 之前这里是自己用 `BasicTextField` 画的。能画，但每一处都得自己兜：标签的高度、
- * 缩放基准、垫底的宽度、与输入文字的基线对齐、输入法的边界情况。这些在 Material 里
- * 已经被调到「不用想」，重画一遍只是把它们再错一遍。
+ * 标签挪到框外之后，这一整套矛盾消失：没有东西要盖，也就没有底色；面板该多透还是多透。
+ * 代价是每个字段多占一行字高，换来的是任何底色（实色、半透明、渐变）上都不会出错。
  *
- * ## 为什么必须给容器色
- *
- * outlined 的标签是把**容器色**画在自己背后、盖住描边，才有「线被咬断」的样子。
- * 容器色若是透明，线就从字后面穿过去，看起来像没对齐。所以 [containerColor] 不是装饰，
- * 它得等于输入框所在面板的底色 —— 视觉上等同「无填充」，机制上才有那个缺口。
+ * 空态提示交给 [placeholder]（框内的灰字），它只在没有输入时出现，不会和标签打架。
  *
  * @param value 当前文本
  * @param onValueChange 文本变化
- * @param label 浮动标签。未聚焦且为空时它就是占位符
+ * @param label 框上方的小字
  * @param enabled 不可点时描边与文字一起退到背景里
  * @param suffix 框内右侧的单位，例如「小时」。`null` 表示没有
- * @param containerColor 输入框的底色，应当与所在容器一致（见上）
+ * @param placeholder 空态提示。`null` 表示不提示
  */
 @Composable
 fun InputBox(
@@ -50,48 +50,63 @@ fun InputBox(
     imeAction: ImeAction = ImeAction.Next,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     suffix: String? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
+    placeholder: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
 
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled,
-        singleLine = true,
-        // 与 CSS 的 1rem 同值：16dp 正好是圆角阶梯里的 medium 一档。
-        shape = MaterialTheme.shapes.medium,
-        textStyle = MaterialTheme.typography.bodyLarge,
-        label = { Text(text = label) },
-        suffix = if (suffix != null) {
-            {
-                Text(
-                    text = suffix,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        } else {
-            null
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
-        keyboardActions = keyboardActions,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = colors.onSurface,
-            unfocusedTextColor = colors.onSurface,
-            disabledTextColor = colors.onSurfaceVariant,
-            // 三态同色：输入框的底就是面板的底，聚焦时不该突然亮一块。
-            focusedContainerColor = containerColor,
-            unfocusedContainerColor = containerColor,
-            disabledContainerColor = containerColor,
-            cursorColor = colors.primary,
-            focusedBorderColor = colors.primary,
-            unfocusedBorderColor = colors.outline,
-            disabledBorderColor = colors.outlineVariant,
-            focusedLabelColor = colors.primary,
-            unfocusedLabelColor = colors.onSurfaceVariant,
-            disabledLabelColor = colors.onSurfaceVariant,
-        ),
-    )
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.55f),
+        )
+        Spacer(Modifier.height(Space.xs))
+
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            placeholder = if (placeholder != null) {
+                {
+                    Text(
+                        text = placeholder,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                    )
+                }
+            } else {
+                null
+            },
+            suffix = if (suffix != null) {
+                {
+                    Text(
+                        text = suffix,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            } else {
+                null
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+            keyboardActions = keyboardActions,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.onSurface,
+                unfocusedTextColor = colors.onSurface,
+                disabledTextColor = colors.onSurfaceVariant,
+                // 全透明：面板是什么色，框里就是什么色。没有标签要咬断，就不需要容器色。
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
+                cursorColor = colors.primary,
+                focusedBorderColor = colors.primary,
+                unfocusedBorderColor = colors.outline,
+                disabledBorderColor = colors.outlineVariant,
+            ),
+        )
+    }
 }

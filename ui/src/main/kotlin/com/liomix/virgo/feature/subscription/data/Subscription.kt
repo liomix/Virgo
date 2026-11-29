@@ -25,8 +25,6 @@ data class Subscription(
     val error: String? = null,
     /** 最近一次成功更新的时刻；`0` 表示从没成功过。 */
     val updatedAt: Long = 0L,
-    /** 自动更新间隔（小时）；`0` = 从不自动更新。 */
-    val autoUpdateHours: Int = 0,
     /** 覆写的 User-Agent；`null` = 用客户端的默认 UA。 */
     val userAgent: String? = null,
 ) {

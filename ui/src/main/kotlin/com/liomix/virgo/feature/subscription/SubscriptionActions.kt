@@ -21,7 +21,7 @@ import androidx.compose.runtime.Immutable
  * 实例由接线层 `remember` 住：里面装的是方法引用，每次重组都新建一份的话，
  * 页面里所有拿它当 key 的手势与 effect 都会跟着重启。
  *
- * @param importUrl 从链接导入：地址、名称、自动更新间隔（小时）、UA
+ * @param importUrl 从链接导入：地址、名称、UA
  * @param importFile 从本地文件导入
  * @param importQr 扫码结果导入
  * @param move 换位：`from` 与 `to` 都是列表下标，可跨多格
@@ -31,22 +31,22 @@ import androidx.compose.runtime.Immutable
  */
 @Immutable
 data class SubscriptionActions(
-    val importUrl: (url: String, name: String?, autoUpdateHours: Int, userAgent: String?) -> Unit,
+    val importUrl: (url: String, name: String?, userAgent: String?) -> Unit,
     val importFile: (Uri) -> Unit,
     val importQr: (text: String) -> Unit,
     val move: (from: Int, to: Int) -> Unit,
-    val save: (id: String, name: String, url: String, autoUpdateHours: Int, userAgent: String?) -> Unit,
+    val save: (id: String, name: String, url: String, userAgent: String?) -> Unit,
     val delete: (id: String) -> Unit,
     val refresh: (id: String) -> Unit,
 ) {
     companion object {
         /** 什么都没有发生的一份。`@Preview` 与截图用，不进生产路径。 */
         val None = SubscriptionActions(
-            importUrl = { _, _, _, _ -> },
+            importUrl = { _, _, _ -> },
             importFile = {},
             importQr = {},
             move = { _, _ -> },
-            save = { _, _, _, _, _ -> },
+            save = { _, _, _, _ -> },
             delete = {},
             refresh = {},
         )

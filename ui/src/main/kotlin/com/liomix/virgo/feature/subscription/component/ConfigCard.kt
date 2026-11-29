@@ -4,11 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +40,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.component.Card
+import com.liomix.virgo.component.Refresh
+import com.liomix.virgo.component.RefreshDefaults
 import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.Space
 import com.liomix.virgo.feature.subscription.data.Subscription
@@ -79,7 +85,9 @@ import java.util.Locale
  * @param draggable 是否接管长按拖动。浮层里那张副本传 `false`。
  * @param containerAlpha 底色浓度。只有浮动副本会传 `1f`：它压在别的卡上方，
  *   半透明会与下面的卡叠成一条更亮的带子。
+ * @param refreshing 这一条正在刷新。刷新图标转不转由它决定
  * @param onClick 点卡片本体：打开编辑面板。`null` = 不可点（副本用）。
+ * @param onRefresh 点右上角那枚刷新。`null` = 不画（浮动副本用）。
  * @param onDragStart 长按成立时回调：卡片在窗口里的上沿（px）与自身高度（px）。
  * @param onDrag 每一次位移回调，单位 px，向下为正。**是增量**，累计由调用方做。
  * @param onDragEnd 松手或手势被系统打断。
@@ -90,7 +98,9 @@ fun ConfigCard(
     modifier: Modifier = Modifier,
     draggable: Boolean = true,
     containerAlpha: Float = LocalAppearance.current.appearance.cardAlpha,
+    refreshing: Boolean = false,
     onClick: (() -> Unit)? = null,
+    onRefresh: (() -> Unit)? = null,
     onDragStart: (topInRoot: Float, heightPx: Float) -> Unit = { _, _ -> },
     onDrag: (deltaY: Float) -> Unit = {},
     onDragEnd: () -> Unit = {},
@@ -138,55 +148,77 @@ fun ConfigCard(
             }
             .then(dragModifier),
         containerAlpha = containerAlpha,
+        // 上下比左右收一点：卡片的信息是横着排的，纵向留 16 会让四行之间显得松。
+        contentPadding = PaddingValues(horizontal = Space.lg, vertical = Space.md),
         onClick = onClick?.let { open ->
             {
                 if (System.currentTimeMillis() - longPressAt > ClickAfterLongPressMs) open()
             }
         },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GripDots(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
-            Spacer(Modifier.width(Space.md))
+        // IntrinsicSize.Min + fillMaxHeight：让左边那道抓握点跟着卡片长高，
+        // 而不是缩在中间一小段 —— 它现在是这条卡片的「书脊」，不是一个小图标。
+        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+            GripDots(
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(end = Space.md),
+            )
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = subscription.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(Space.xxs))
-                Text(
-                    text = subscription.subtitleLine(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(Space.sm))
-
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = subscription.usageLine(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = subscription.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.weight(1f))
+                    if (onRefresh != null) {
+                        // 刷新贴着右上角：那是「对这个条目做点什么」的位置，
+                        // 与左边那列信息分开，手指扫过去不会误触卡片本体。
+                        Refresh(spinning = refreshing, onClick = onRefresh)
+                    } else {
+                        // 副本不画按钮，但要占同样的位置：否则拖动时那张卡比原卡矮一截，
+                        // 一松手就「缩」回去。
+                        Spacer(Modifier.size(RefreshDefaults.TouchSize))
+                    }
+                }
+
+                Subtitle(subscription)
+                Spacer(Modifier.height(Space.sm))
+
+                val traffic = subscription.traffic
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = subscription.expiryLine(),
+                        text = usageText(traffic),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (subscription.traffic?.isExpired == true) {
+                        // 没有数字就是问题：用量未知要说出来，而且不能和旁边的灰字一个调子。
+                        color = if (traffic == null || traffic.isExpired) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         maxLines = 1,
                     )
+                    Spacer(Modifier.weight(1f))
+                    if (traffic != null) {
+                        Text(
+                            text = expiryText(traffic),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (traffic.isExpired) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
                 }
 
-                subscription.traffic?.let { traffic ->
+                if (traffic != null) {
                     Spacer(Modifier.height(Space.sm))
                     TrafficBar(
                         fraction = traffic.fraction(),
@@ -196,16 +228,18 @@ fun ConfigCard(
                             MaterialTheme.colorScheme.primary
                         },
                     )
-                }
 
-                // 失败原因压在最后一行：数字还是上一次的，得说清楚为什么没更新。
-                subscription.error?.let { reason ->
-                    Spacer(Modifier.height(Space.xs))
-                    Text(
-                        text = reason,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    // 失败原因压在最后一行：数字还是上一次的，得说清楚为什么没更新。
+                    // 只有「有旧数字」时才值得说 —— 连数字都没有时上面那句「用量未知」
+                    // 已经把事情讲完了，再来一句原因就是同一件事说两遍。
+                    subscription.error?.let { reason ->
+                        Spacer(Modifier.height(Space.xs))
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         }
@@ -217,24 +251,29 @@ fun ConfigCard(
  *
  * 没有用图标 —— 图标集里没有「抓手」，`MoreVert` 是「更多」、`List` 是「列表」，
  * 借来的语义比没有更糟。六个点画出来就十几行，还不会认错。
+ *
+ * 它铺满卡片的高度（调用方传 `fillMaxHeight`），六个点在里面**居中**排 ——
+ * 所以卡片长高时，这一列仍然在正中间，而不是贴着头顶。
  */
 @Composable
-private fun GripDots(color: Color) {
+private fun GripDots(color: Color, modifier: Modifier = Modifier) {
     val radius = 1.5.dp
     Box(
-        modifier = Modifier
-            .width(10.dp)
-            .height(22.dp)
+        modifier = modifier
+            .width(GripWidth)
             .drawBehind {
                 val r = radius.toPx()
+                // 点的总高度固定：点跟着卡片变高会被拉成三个孤零零的点，看着散。
+                val rail = GripRailHeight.toPx()
+                val top = (size.height - rail) / 2f
                 val columnGap = size.width / 2f
-                val rowGap = size.height / 4f
+                val rowGap = rail / 4f
                 for (row in 1..3) {
                     for (column in 1..2) {
                         drawCircle(
                             color = color,
                             radius = r,
-                            center = Offset(columnGap * column, rowGap * row),
+                            center = Offset(columnGap * column, top + rowGap * row),
                         )
                     }
                 }
@@ -273,28 +312,53 @@ private fun Traffic.fraction(): Float = when {
     else -> (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
 }
 
-/** 第二行：来源 + 多久没更新。地址太长时中段省略，只留主机名与尾巴。 */
-private fun Subscription.subtitleLine(): String {
-    val host = hostOf(url)
-    val time = relativeTime(updatedAt)
-    return listOfNotNull(host, time).joinToString(" · ")
-}
+/**
+ * 第二行：来源 + 多久没更新。
+ *
+ * 两段是**分开的两个 Text**，不是拼成一句话：主机名可以被截断（`sucon-mbgg…`），
+ * 「2 小时前」不能 —— 那是判断这条订阅还活不活着的依据，截成「2 小…」就没用了。
+ * 所以主机名带 `weight(fill = false)` 先被压缩，时间定死宽度。
+ */
+@Composable
+private fun Subtitle(subscription: Subscription) {
+    val style = MaterialTheme.typography.bodySmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val host = hostOf(subscription.url)
 
-/** 第三行左半：已用 / 总量。没有数据时也要说话 —— 空着会让人以为这张卡坏了。 */
-private fun Subscription.usageLine(): String {
-    val traffic = traffic ?: return if (updatedAt == 0L) "还没更新过" else "用量未知"
-    return if (!traffic.hasQuota) {
-        "已用 ${formatBytes(traffic.used)} · 不限量"
-    } else {
-        "${formatBytes(traffic.used)} / ${formatBytes(traffic.total)}"
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (host != null) {
+            Text(
+                text = host,
+                style = style,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(text = " · ", style = style, color = color)
+        }
+        Text(
+            text = relativeTime(subscription.updatedAt),
+            style = style,
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
-/** 第三行右半：到期日。长期有效或没有用量信息时不占位。 */
-private fun Subscription.expiryLine(): String {
-    val traffic = traffic ?: return ""
-    if (traffic.expireAt <= 0L) return "长期有效"
-    return if (traffic.isExpired) "已过期" else formatDate(traffic.expireAt)
+/** 第三行左半：已用 / 总量。没有数据时只说一句「用量未知」，不猜、不装作还在更新。 */
+private fun usageText(traffic: Traffic?): String = when {
+    traffic == null -> "用量未知"
+    !traffic.hasQuota -> "已用 ${formatBytes(traffic.used)} · 不限量"
+    else -> "${formatBytes(traffic.used)} / ${formatBytes(traffic.total)}"
+}
+
+/** 第三行右半：到期日。 */
+private fun expiryText(traffic: Traffic): String = when {
+    traffic.expireAt <= 0L -> "长期有效"
+    traffic.isExpired -> "已过期"
+    else -> formatDate(traffic.expireAt)
 }
 
 /** `https://a.b.com/path?x=1` → `a.b.com`；本地文件没有主机名，就说是本地。 */
@@ -339,6 +403,12 @@ private fun formatDate(epochSeconds: Long): String =
 
 /** 用量条的高度。再高就抢了上面三行文字的注意力。 */
 private val TrafficBarHeight = 4.dp
+
+/** 抓握点的宽度：两列点的横向跨度。 */
+private val GripWidth = 10.dp
+
+/** 六个点占的纵向高度（固定，不随卡片高度拉伸）。 */
+private val GripRailHeight = 22.dp
 
 /**
  * 长按之后多久内的点击算「长按的尾巴」而不是一次真的点击。

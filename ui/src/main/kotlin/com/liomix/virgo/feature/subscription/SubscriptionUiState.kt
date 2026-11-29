@@ -6,7 +6,7 @@ import com.liomix.virgo.feature.subscription.data.Subscription
 /**
  * 订阅页状态。
  *
- * 只有两样：列表本身，和「正在导入」。用量、期限、错误都挂在每一条订阅上 ——
+ * 三样：列表、正在导入、正在刷新哪几条。用量与期限都挂在每一条订阅上 ——
  * 它们是一张卡自己的事，不该摊平成页面的字段。
  */
 @Immutable
@@ -14,4 +14,11 @@ data class SubscriptionUiState(
     val items: List<Subscription> = emptyList(),
     /** 导入中：弹窗已关、列表还没变；用来决定要不要给一点「正在处理」的反馈。 */
     val importing: Boolean = false,
+    /**
+     * 正在刷新的条目 id。
+     *
+     * 按条目记而不是一个全局布尔：用户可以先后点两张卡的刷新，两张卡各自转各自的 ——
+     * 一个全局开关会让两张卡同时转，第二张明明没在请求。
+     */
+    val refreshing: Set<String> = emptySet(),
 )

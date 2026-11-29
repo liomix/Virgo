@@ -46,7 +46,7 @@ import com.liomix.virgo.feature.subscription.data.Subscription
  * 颜色上用 [ButtonStyle.Danger]（错误色的浅底），不用实心红 —— 实心只留给主操作。
  *
  * @param subscription 要编辑的那条；`null` = 面板收起
- * @param onSave 保存：名称、地址、自动更新间隔（小时）、UA（可空）
+ * @param onSave 保存：名称、地址、UA（可空）
  * @param onDelete 删除这一条
  * @param onRefresh 立刻去拉一次用量
  */
@@ -54,7 +54,7 @@ import com.liomix.virgo.feature.subscription.data.Subscription
 fun ConfigEditPop(
     subscription: Subscription?,
     onDismiss: () -> Unit,
-    onSave: (id: String, name: String, url: String, autoUpdateHours: Int, userAgent: String?) -> Unit,
+    onSave: (id: String, name: String, url: String, userAgent: String?) -> Unit,
     onDelete: (id: String) -> Unit,
     onRefresh: (id: String) -> Unit,
 ) {
@@ -72,16 +72,10 @@ fun ConfigEditPop(
     // 拉到了新用量）不会把用户正在改到一半的内容冲掉。
     var name by remember(current.id) { mutableStateOf(current.name) }
     var url by remember(current.id) { mutableStateOf(current.url) }
-    var autoUpdateHours by remember(current.id) {
-        mutableStateOf(current.autoUpdateHours.takeIf { it > 0 }?.toString().orEmpty())
-    }
     var userAgent by remember(current.id) { mutableStateOf(current.userAgent.orEmpty()) }
     var confirmingDelete by remember(current.id) { mutableStateOf(false) }
 
     BottomPop(expanded = subscription != null, onDismissRequest = onDismiss) {
-        // 与面板同色：输入框的容器色要把标签背后的描边咬断，两边必须一模一样。
-        val panelColor = MaterialTheme.colorScheme.surfaceContainerLow
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -100,7 +94,6 @@ fun ConfigEditPop(
                 value = name,
                 onValueChange = { name = it },
                 label = "名称",
-                containerColor = panelColor,
             )
             Spacer(Modifier.height(Space.md))
             InputBox(
@@ -108,29 +101,12 @@ fun ConfigEditPop(
                 onValueChange = { url = it },
                 label = "订阅地址",
                 keyboardType = KeyboardType.Uri,
-                containerColor = panelColor,
-            )
-            Spacer(Modifier.height(Space.md))
-            InputBox(
-                value = autoUpdateHours,
-                onValueChange = { input -> autoUpdateHours = input.filter { it.isDigit() } },
-                label = "自动更新间隔",
-                suffix = "小时",
-                keyboardType = KeyboardType.Number,
-                containerColor = panelColor,
-            )
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                text = "留空或 0 表示不自动更新 · 可填任意小时数",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(Space.md))
             InputBox(
                 value = userAgent,
                 onValueChange = { userAgent = it },
                 label = "User-Agent（可选）",
-                containerColor = panelColor,
             )
 
             Spacer(Modifier.height(Space.lg))
@@ -168,7 +144,6 @@ fun ConfigEditPop(
                                 current.id,
                                 name.trim(),
                                 address,
-                                autoUpdateHours.toHours(),
                                 userAgent.trim().takeIf { it.isNotEmpty() },
                             )
                         }

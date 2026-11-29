@@ -178,6 +178,14 @@ fun SubscriptionScreen(
                                 .animateItem()
                                 .alpha(if (beingDragged) 0f else 1f),
                             onClick = { editing = item },
+                            refreshing = item.id in state.refreshing,
+                            // 本地文件没有服务端可问，就不给刷新按钮 —— 一个按下去只会
+                            // 弹「没有服务端可更新」的按钮，不如不画。
+                            onRefresh = if (item.source == Subscription.Source.File) {
+                                null
+                            } else {
+                                { actions.refresh(item.id) }
+                            },
                             onDragStart = { top, height ->
                                 dragState.value = DragState(
                                     id = item.id,
@@ -238,7 +246,7 @@ fun SubscriptionScreen(
         ConfigEditPop(
             subscription = editing,
             onDismiss = { editing = null },
-            onSave = { id, name, url, hours, ua -> actions.save(id, name, url, hours, ua) },
+            onSave = { id, name, url, ua -> actions.save(id, name, url, ua) },
             onDelete = actions.delete,
             onRefresh = actions.refresh,
         )
