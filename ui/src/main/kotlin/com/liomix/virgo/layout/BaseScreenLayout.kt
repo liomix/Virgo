@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -230,21 +232,77 @@ internal fun rememberStretchSlop(state: LazyListState, viewport: Dp): Dp {
     val slop = remember(state, viewportPx) {
         derivedStateOf {
             val info = state.layoutInfo
-            val visible = info.visibleItemsInfo
-            val hasSlop = visible.lastOrNull()?.key == ListSlopKey
-            val real = if (hasSlop) visible.dropLast(1) else visible
-            val expected = info.totalItemsCount - if (hasSlop) 1 else 0
-
-            // 还有条目在屏幕外 → 本来就滚得动，不需要补。
-            if (real.isEmpty() || real.size != expected) return@derivedStateOf 0.dp
-
-            val content = real.last().offset + real.last().size - real.first().offset
-            val used = content + info.beforeContentPadding + info.afterContentPadding
-            val gap = viewportPx - used
-            if (gap > 0f) with(density) { (gap + 1f).toDp() } else 0.dp
+            computeStretchSlop(
+                visible = info.visibleItemsInfo.map { SlopItem(it.key, it.offset, it.size) },
+                totalCount = info.totalItemsCount,
+                beforePadding = info.beforeContentPadding,
+                afterPadding = info.afterContentPadding,
+                viewportPx = viewportPx,
+                density = density,
+            )
         }
     }
     return slop.value
+}
+
+/**
+ * 网格版的同一件事。
+ *
+ * `LazyGridState` 的可见项信息是另一套类型（`LazyGridItemInfo`），但"还差多少才够一屏"
+ * 这个算法一模一样：一个两列的网格，一行里的两格共享同一个 `offset`，末行也是
+ * `offset + size`，所以它套用同一公式就是对的。两处共用 [computeStretchSlop]，
+ * 不各写一份，否则以后调补白规则会只改一处。
+ */
+@Composable
+internal fun rememberStretchSlop(state: LazyGridState, viewport: Dp): Dp {
+    val density = LocalDensity.current
+    val viewportPx = with(density) { viewport.toPx() }
+
+    val slop = remember(state, viewportPx) {
+        derivedStateOf {
+            val info = state.layoutInfo
+            computeStretchSlop(
+                // 网格项给的是 IntOffset / IntSize：纵向滚动只看 y 与 height。
+                visible = info.visibleItemsInfo.map { SlopItem(it.key, it.offset.y, it.size.height) },
+                totalCount = info.totalItemsCount,
+                beforePadding = info.beforeContentPadding,
+                afterPadding = info.afterContentPadding,
+                viewportPx = viewportPx,
+                density = density,
+            )
+        }
+    }
+    return slop.value
+}
+
+/** 计算用的最小可见项：列表项与网格项都先投影成它。 */
+private class SlopItem(val key: Any, val offset: Int, val size: Int)
+
+/**
+ * 「内容不满一屏时还差多少」的唯一实现。
+ *
+ * 先排除尾部那段占位项：它自己也在 `visibleItemsInfo` 里，直接求和会「越补越不够」，
+ * 补上之后又要求更多 —— 那正是列表抖动的来源。
+ */
+private fun computeStretchSlop(
+    visible: List<SlopItem>,
+    totalCount: Int,
+    beforePadding: Int,
+    afterPadding: Int,
+    viewportPx: Float,
+    density: Density,
+): Dp {
+    val hasSlop = visible.lastOrNull()?.key == ListSlopKey
+    val real = if (hasSlop) visible.dropLast(1) else visible
+    val expected = totalCount - if (hasSlop) 1 else 0
+
+    // 还有条目在屏幕外 → 本来就滚得动，不需要补。
+    if (real.isEmpty() || real.size != expected) return 0.dp
+
+    val content = real.last().offset + real.last().size - real.first().offset
+    val used = content + beforePadding + afterPadding
+    val gap = viewportPx - used
+    return if (gap > 0f) with(density) { (gap + 1f).toDp() } else 0.dp
 }
 
 /**

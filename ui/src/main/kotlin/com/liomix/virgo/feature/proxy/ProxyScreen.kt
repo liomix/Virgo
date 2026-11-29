@@ -6,31 +6,25 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.component.Button
@@ -38,15 +32,14 @@ import com.liomix.virgo.component.ButtonStyle
 import com.liomix.virgo.component.EmptyState
 import com.liomix.virgo.component.Loading
 import com.liomix.virgo.component.ProxyTopBar
+import com.liomix.virgo.component.RuleBar
 import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
-import com.liomix.virgo.data.repository.TestProgress
 import com.liomix.virgo.designsystem.Dimens
 import com.liomix.virgo.designsystem.Motion
 import com.liomix.virgo.designsystem.Space
 import com.liomix.virgo.designsystem.VirgoTheme
 import com.liomix.virgo.feature.proxy.component.NodeCard
-import com.liomix.virgo.feature.proxy.component.ProxySortBar
 import com.liomix.virgo.layout.BaseScreenLayout
 import com.liomix.virgo.layout.ListSlopKey
 import com.liomix.virgo.layout.LocalScreenChrome
@@ -55,16 +48,16 @@ import com.liomix.virgo.model.ProxySort
 import com.liomix.virgo.model.TunnelMode
 
 /**
- * 代理页：模式、排序、一片节点区。三层从上到下，各自管一件事。
+ * 代理页：顶栏（排序 / 订阅名 / 测速）→ 规则栏 → 一片节点。
  *
- * ## 为什么节点区是"一片"而不是"每订阅一段"
+ * ## 为什么页头是两行
  *
- * 同屏列出所有订阅的节点，用户要先在几百张卡里找到自己在用的那条订阅 —— 而"用哪条订阅"
- * 本来就是上一个页面（订阅页）已经决定过的事。这里只呈现那个决定的结果：一片，属于当前
- * 订阅，换订阅就整片换掉（见 [AnimatedContent] 与 `ProxyViewModel`）。
+ * 第一行回答"看谁的节点、按什么顺序、快不快"，第二行回答"现在是什么模式"。这两组问题
+ * 都不是同一层的意思：上一行是对**这一个订阅**的读法与动作，下一行是对**整条隧道**的语义。
+ * 挤成一行会让"排序"和"规则"看起来是同类的东西。
  *
- * 这样也才有"排序"这件事：排序是对**一片**节点说的。多片并列时，排序到底排哪片、
- * 每片要不要一起排，都会变成要跟用户解释的规则。
+ * 顶栏与规则栏都在 `header` 插槽里，所以列表滚动时它们不动 —— 排序与模式是随时要用到的
+ * 两个开关，滚到第 20 个节点才发现它们跟着滚走了，就得先滚回顶部。
  *
  * ## 四种状态，各有各的画法
  *
@@ -81,20 +74,27 @@ fun ProxyScreen(
     actions: ProxyActions,
     modifier: Modifier = Modifier,
 ) {
+    val section = state.section
+
     BaseScreenLayout(
         modifier = modifier,
         header = {
             Column {
-                ProxyTopBar(mode = state.mode, onModeChange = actions.changeMode)
-                // 没有订阅时排序无处可施：留着它只会让人以为上面那片空白是"排过之后的结果"。
-                if (state.section != null) {
-                    ProxySortBar(sort = state.sort, onSelect = actions.changeSort)
-                }
+                ProxyTopBar(
+                    title = section?.subscription?.name ?: "代理",
+                    sort = state.sort,
+                    onSortChange = actions.changeSort,
+                    testing = section?.testing != null,
+                    onTest = actions.testDelays,
+                    // 没有节点时排序与测速都无处可施，图标退到不可用。
+                    enabled = section?.nodes?.isNotEmpty() == true,
+                )
+                RuleBar(mode = state.mode, onSelect = actions.changeMode)
             }
         },
     ) {
         AnimatedContent(
-            targetState = state.section,
+            targetState = section,
             modifier = Modifier.fillMaxSize(),
             contentKey = { it?.subscription?.id },
             transitionSpec = {
@@ -106,9 +106,9 @@ fun ProxyScreen(
                     ).togetherWith(fadeOut(tween(Motion.Fast)))
             },
             label = "proxySection",
-        ) { section ->
+        ) { current ->
             when {
-                section == null -> Box(
+                current == null -> Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -118,18 +118,18 @@ fun ProxyScreen(
                     )
                 }
 
-                section.nodes.isEmpty() && section.loading -> Loading(
+                current.nodes.isEmpty() && current.loading -> Loading(
                     modifier = Modifier.fillMaxSize(),
                     onRetry = actions.reload,
                 )
 
-                section.nodes.isEmpty() && section.error != null -> Box(
+                current.nodes.isEmpty() && current.error != null -> Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
                     EmptyState(
                         title = "没能读到节点",
-                        hint = section.error,
+                        hint = current.error,
                         action = {
                             Button(
                                 text = "重试",
@@ -141,9 +141,8 @@ fun ProxyScreen(
                 }
 
                 else -> NodeList(
-                    section = section,
+                    section = current,
                     onSelectNode = actions.selectNode,
-                    onTestDelays = actions.testDelays,
                 )
             }
         }
@@ -151,47 +150,42 @@ fun ProxyScreen(
 }
 
 /**
- * 一片节点区：一行"这是谁的节点"，然后是卡片。
+ * 一片节点的列表。
  *
- * 列表的间距、左右边距、底部让位与 `BaseScreenList` 同一套 —— 这里没用它，是因为内容区
- * 要整个交给 [AnimatedContent]（切换动画得罩住整片，而不是罩住某一张卡）。
+ * 间距、左右边距、底部让位与 `BaseScreenList` 同一套 —— 这里没用它，是因为内容区要整个
+ * 交给 [AnimatedContent]（切换订阅的动画得罩住整片，而不是罩住某一张卡）。
  */
 @Composable
-private fun NodeList(
-    section: ProxySection,
-    onSelectNode: (String) -> Unit,
-    onTestDelays: () -> Unit,
-) {
+private fun NodeList(section: ProxySection, onSelectNode: (String) -> Unit) {
     // 要拿到视口高度才能给短列表补一段可滚的空白（见 rememberStretchSlop）。
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val listState = rememberLazyListState()
-        val slop = rememberStretchSlop(listState, maxHeight)
+        val gridState = rememberLazyGridState()
+        val slop = rememberStretchSlop(gridState, maxHeight)
 
-        LazyColumn(
-            state = listState,
+        LazyVerticalGrid(
+            // 两列：一屏能扫到更多节点，而单张卡的两行内容在半宽里仍然放得下。
+            columns = GridCells.Fixed(NodeColumns),
+            state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = Dimens.screenPadding,
                 end = Dimens.screenPadding,
                 top = Space.xs,
-                // 最后一张卡要能滚到悬浮底栏之上。
+                // 最后一行要能滚到悬浮底栏之上。
                 bottom = LocalScreenChrome.current.bottomInset + Space.xxl,
             ),
+            horizontalArrangement = Arrangement.spacedBy(Space.sm),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            item(key = SectionHeaderKey) {
-                SectionHeader(section = section, onTestDelays = onTestDelays)
-            }
-
             // 重读配置时只在顶上压一条细线：节点还在，清屏只会让人以为出错了。
             if (section.loading) {
-                item(key = SectionLoadingKey) {
+                item(key = SectionLoadingKey, span = { GridItemSpan(maxLineSpan) }) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
 
             if (section.nodes.isEmpty()) {
-                item(key = SectionEmptyKey) {
+                item(key = SectionEmptyKey, span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState(
                         title = "这个订阅还没有节点",
                         hint = section.error ?: "配置里没有可用的节点",
@@ -209,65 +203,18 @@ private fun NodeList(
 
             // 卡少时补一段空白：否则列表滚不动，骨架的拉扯感收不到手势。
             if (slop > 0.dp) {
-                item(key = ListSlopKey) { Spacer(Modifier.height(slop)) }
+                item(key = ListSlopKey, span = { GridItemSpan(maxLineSpan) }) {
+                    Spacer(Modifier.height(slop))
+                }
             }
         }
     }
 }
 
-/** 一片节点的抬头：订阅名 + 测速。换订阅时它和卡片一起换，用户才知道看的是谁的节点。 */
-@Composable
-private fun SectionHeader(section: ProxySection, onTestDelays: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = Space.xs, bottom = Space.xxs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = section.subscription.name,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (section.nodes.isNotEmpty()) {
-            TestAction(testing = section.testing, onClick = onTestDelays)
-        }
-    }
-}
+/** 节点网格的列数。 */
+private const val NodeColumns = 2
 
-/**
- * 测速：一颗只有字的动作。
- *
- * 测的时候换成进度，且不可点 —— 已经在一遍测了，再点一次不会更快。进度直接写在按钮上，
- * 而不是另开一条进度条：用户盯着的就是这一行，眼睛不用挪。
- */
-@Composable
-private fun TestAction(testing: TestProgress?, onClick: () -> Unit) {
-    val running = testing != null
-    Text(
-        text = if (testing != null) "测速 ${testing.done}/${testing.total}" else "测速",
-        style = MaterialTheme.typography.labelLarge,
-        color = if (running) {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        } else {
-            MaterialTheme.colorScheme.primary
-        },
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(
-                enabled = !running,
-                onClickLabel = "测速",
-                onClick = onClick,
-            )
-            .padding(horizontal = Space.sm, vertical = Space.xs),
-    )
-}
-
-/** 列表里的三个固定 key：抬头、加载线、空状态，都不参与换位、也不进节点序列。 */
-private const val SectionHeaderKey = "virgo.proxy.section"
+/** 列表里的两个固定 key：加载线、空状态，都不参与换位、也不进节点序列。 */
 private const val SectionLoadingKey = "virgo.proxy.section.loading"
 private const val SectionEmptyKey = "virgo.proxy.section.empty"
 
@@ -319,12 +266,23 @@ private fun ProxyScreenPreview() {
     }
 }
 
-/** 预览用：快 / 慢 / 没测过三种延迟，以及一张选中的卡。 */
+/** 预览用：快 / 中 / 慢 / 没测过四种延迟，以及一张选中的卡。 */
 private val PreviewNodes = listOf(
-    ProxyNode(name = "🇭🇰 香港 01 · 家宽", type = "ss", delay = 42, selected = true),
-    ProxyNode(name = "🇯🇵 日本 02 · 东京", type = "vmess", delay = 168),
-    ProxyNode(name = "🇸🇬 新加坡 01", type = "trojan", delay = 486),
-    ProxyNode(name = "🇺🇸 美国 03 · 洛杉矶", type = "hysteria2", delay = null),
+    ProxyNode(
+        name = "🇭🇰 香港 01 · 家宽",
+        type = "ss",
+        delay = 42,
+        selected = true,
+        tags = listOf("SS", "UDP"),
+    ),
+    ProxyNode(name = "🇯🇵 日本 02 · 东京", type = "vmess", delay = 168, tags = listOf("VMESS", "WS")),
+    ProxyNode(name = "🇸🇬 新加坡 01", type = "trojan", delay = 486, tags = listOf("TROJAN")),
+    ProxyNode(
+        name = "🇺🇸 美国 03 · 洛杉矶",
+        type = "hysteria2",
+        delay = null,
+        tags = listOf("HYSTERIA2", "UDP"),
+    ),
 )
 
 private val PreviewSubscription = Subscription(

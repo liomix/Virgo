@@ -51,6 +51,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
+    // 启停隧道要直接连后台进程的 Binder（与旧 UI 走同一条 IPC）：service 提供接口与模型，
+    // common 提供 Intent 常量与兼容函数，kaidl 是 AIDL 的运行时代码。
+    implementation(project(":service"))
+    implementation(project(":common"))
+    implementation(libs.kaidl.runtime)
+
     // 顶级页面用 Pager 承载，暂不需要 Navigation Compose；
     // 第一个二级页面出现时再把它加回来（届时 Pager 会成为一个目的地）。
 }

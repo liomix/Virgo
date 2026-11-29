@@ -1,6 +1,7 @@
 package com.liomix.virgo.data.config
 
 import com.liomix.virgo.data.model.ProxyNode
+import java.util.Locale
 
 /**
  * 从 Clash 配置里抠出 `proxies:` 那一段。
@@ -220,10 +221,30 @@ internal object ClashConfigParser {
         return index
     }
 
-    private fun toNode(fields: Map<String, String>): ProxyNode = ProxyNode(
-        name = fields["name"].orEmpty().trim(),
-        type = fields["type"].orEmpty().trim(),
-        server = fields["server"].orEmpty().trim(),
-        port = fields["port"]?.toIntOrNull() ?: 0,
-    )
+    private fun toNode(fields: Map<String, String>): ProxyNode {
+        val type = fields["type"].orEmpty().trim()
+
+        // 卡片第二行那几个小标签。只收"配置里确实写了"的：`udp: true` 才敢写 UDP，
+        // 没写就是不知道，不猜 —— 猜错会让人以为某个节点支持 UDP 而实际不支持。
+        val tags = buildList {
+            if (type.isNotEmpty()) add(type.uppercase(Locale.US))
+            if (fields["udp"].equals("true", ignoreCase = true)) add("UDP")
+            if (fields["xudp"].equals("true", ignoreCase = true)) add("XUDP")
+            fields["network"]
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && !it.equals("tcp", ignoreCase = true) }
+                ?.let { add(it.uppercase(Locale.US)) }
+        }.distinct().take(MaxTags)
+
+        return ProxyNode(
+            name = fields["name"].orEmpty().trim(),
+            type = type,
+            server = fields["server"].orEmpty().trim(),
+            port = fields["port"]?.toIntOrNull() ?: 0,
+            tags = tags,
+        )
+    }
+
+    /** 第二行标签的上限：再多就挤成一条，也超出了"一眼认得出"的信息量。 */
+    private const val MaxTags = 3
 }
