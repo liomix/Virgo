@@ -42,8 +42,25 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    fun importUrl(url: String) = importing {
-        repository.import(url, Subscription.Source.Url)
+    /**
+     * 从链接导入。
+     *
+     * 名称、自动更新、UA 都是**导入时**的配置：它们描述「这条订阅以后怎么用」，
+     * 而不是「这一次拉取怎么发」。所以它们跟着条目落盘，而不是留在页面状态里。
+     */
+    fun importUrl(
+        url: String,
+        name: String? = null,
+        autoUpdateHours: Int = 0,
+        userAgent: String? = null,
+    ) = importing {
+        repository.import(
+            url = url,
+            source = Subscription.Source.Url,
+            name = name,
+            autoUpdateHours = autoUpdateHours,
+            userAgent = userAgent,
+        )
     }
 
     /**
@@ -71,6 +88,32 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
 
     fun remove(id: String) {
         viewModelScope.launch { repository.remove(id) }
+    }
+
+    /** 保存编辑面板里的改动。与导入不同，这里不点 [importing]：面板已经收起，用户不需要等。 */
+    fun update(
+        id: String,
+        name: String,
+        url: String,
+        autoUpdateHours: Int,
+        userAgent: String?,
+    ) {
+        viewModelScope.launch {
+            repository.update(id, name, url, autoUpdateHours, userAgent)
+        }
+    }
+
+    /** 手动拉一次用量：卡片上的数字是缓存的，用户点「立即更新」就是想看此刻的。 */
+    fun refresh(id: String) {
+        viewModelScope.launch { repository.refresh(id) }
+    }
+
+    /**
+     * 补拉「该更新了」的订阅。进页面时调一次，不点亮 [importing] ——
+     * 它发生在后台，不该让用户以为自己在等什么。
+     */
+    fun refreshStale() {
+        viewModelScope.launch { repository.refreshStale() }
     }
 
     /** 导入期间点亮 [importing]；结束后一定要熄掉，否则界面会一直停在「处理中」。 */

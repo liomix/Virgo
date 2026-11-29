@@ -50,12 +50,16 @@ class SubscriptionRepository(context: Context) {
      * @param url 订阅地址，或本地文件的 `content://` 地址
      * @param source 从哪进来的，决定要不要立刻去拉用量
      * @param name 已知的显示名（本地文件用文件名）；`null` 时按地址推一个
+     * @param autoUpdateHours 自动更新间隔（小时）；`0` = 从不
+     * @param userAgent 覆写的 UA；`null` = 用默认 UA
      * @return 新加的那条；地址已存在时返回已有的那条（不重复添加）
      */
     suspend fun import(
         url: String,
         source: Subscription.Source,
         name: String? = null,
+        autoUpdateHours: Int = 0,
+        userAgent: String? = null,
     ): Subscription? {
         val address = url.trim()
         if (address.isEmpty()) return null
@@ -70,6 +74,8 @@ class SubscriptionRepository(context: Context) {
                 url = address,
                 source = source,
                 addedAt = System.currentTimeMillis(),
+                autoUpdateHours = autoUpdateHours.coerceIn(0, MaxAutoUpdateHours),
+                userAgent = userAgent?.trim()?.takeIf { it.isNotEmpty() },
             )
             persist(_items.value + entry)
             entry
@@ -102,6 +108,41 @@ class SubscriptionRepository(context: Context) {
     }
 
     /**
+     * 改一条订阅。
+     *
+     * 名称留空就退回按地址推出来的那个 —— 用户清空名字的意思是「不自定义」，
+     * 不是「这张卡不要标题」。
+     *
+     * 改完立刻拉一次：地址与 UA 都可能被改动，旧用量已经不能代表这条新订阅了。
+     */
+    suspend fun update(
+        id: String,
+        name: String,
+        url: String,
+        autoUpdateHours: Int,
+        userAgent: String?,
+    ) {
+        val address = url.trim()
+        if (address.isEmpty()) return
+
+        writeLock.withLock {
+            if (_items.value.none { it.id == id }) return@withLock
+            persist(
+                _items.value.map { item ->
+                    if (item.id != id) return@map item
+                    item.copy(
+                        name = name.trim().takeIf { it.isNotEmpty() } ?: defaultName(address),
+                        url = address,
+                        autoUpdateHours = autoUpdateHours.coerceIn(0, MaxAutoUpdateHours),
+                        userAgent = userAgent?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                },
+            )
+        }
+        refresh(id)
+    }
+
+    /**
      * 去服务端问一次用量。
      *
      * 失败时保留上一次的数字，只把原因记在 `error` 上 —— 清空数字会让用户以为套餐归零了。
@@ -110,7 +151,7 @@ class SubscriptionRepository(context: Context) {
         val target = _items.value.firstOrNull { it.id == id } ?: return
         if (target.source == Subscription.Source.File) return
 
-        val result = runCatching { fetch(target.url) }
+        val result = runCatching { fetch(target.url, target.userAgent) }
             .getOrElse { FetchResult.Failure(it.readableMessage()) }
 
         writeLock.withLock {
@@ -132,28 +173,47 @@ class SubscriptionRepository(context: Context) {
         }
     }
 
+    /**
+     * 进页面时补拉一遍「该更新了」的订阅。
+     *
+     * 这里没有常驻调度器 —— 那要等服务层接管后台任务。在界面切回来的时候顺手补一次，
+     * 是当下能兑现「自动更新」这个设置的最小实现；间隔没到的条目一个请求都不发。
+     * 串行跑：几十条订阅同时发请求既没必要，也会让服务端把我们当刷子。
+     */
+    suspend fun refreshStale() {
+        val now = System.currentTimeMillis()
+        val due = _items.value.filter { item ->
+            item.source != Subscription.Source.File &&
+                item.autoUpdateHours > 0 &&
+                (item.updatedAt == 0L || now - item.updatedAt >= item.autoUpdateHours * MillisPerHour)
+        }
+        due.forEach { refresh(it.id) }
+    }
+
     private suspend fun persist(items: List<Subscription>) {
         _items.value = items
         withContext(Dispatchers.IO) { store.save(items) }
     }
 
-    private suspend fun fetch(address: String): FetchResult = withContext(Dispatchers.IO) {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = TimeoutMs
-        connection.readTimeout = TimeoutMs
-        connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", UserAgent)
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) return@withContext FetchResult.Failure("服务端返回 $code")
-            FetchResult.Success(
-                title = connection.getHeaderField("profile-title")?.decodeHeader(),
-                traffic = connection.getHeaderField("subscription-userinfo")?.let(::parseTraffic),
-            )
-        } finally {
-            connection.disconnect()
+    private suspend fun fetch(address: String, userAgent: String?): FetchResult =
+        withContext(Dispatchers.IO) {
+            val connection = URL(address).openConnection() as HttpURLConnection
+            connection.connectTimeout = TimeoutMs
+            connection.readTimeout = TimeoutMs
+            connection.instanceFollowRedirects = true
+            // 有些机场按 UA 分线路，覆写必须真的发出去，否则这个设置只是个摆设。
+            connection.setRequestProperty("User-Agent", userAgent ?: UserAgent)
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) return@withContext FetchResult.Failure("服务端返回 $code")
+                FetchResult.Success(
+                    title = connection.getHeaderField("profile-title")?.decodeHeader(),
+                    traffic = connection.getHeaderField("subscription-userinfo")?.let(::parseTraffic),
+                )
+            } finally {
+                connection.disconnect()
+            }
         }
-    }
 
     private fun displayNameOf(uri: Uri): String? = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -175,6 +235,11 @@ class SubscriptionRepository(context: Context) {
     private companion object {
         const val TimeoutMs = 8_000
         const val UserAgent = "Virgo/1.0 (Android)"
+
+        /** 自动更新间隔的上限（一周）：更大的值没有意义，也没有哪家机场这样发订阅。 */
+        const val MaxAutoUpdateHours = 24 * 7
+
+        const val MillisPerHour = 3_600_000L
     }
 }
 

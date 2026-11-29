@@ -94,7 +94,7 @@ fun Button(
     }
 }
 
-/** 三种厚度：实心（页面的主操作）、浅底（次级操作）、纯字（弹层里的「取消」）。 */
+/** 四种厚度：实心（页面的主操作）、浅底（次级操作）、纯字（弹层里的「取消」）、危险（删除）。 */
 enum class ButtonStyle {
     /** 实心底 + 反色字：一屏只该有一颗。 */
     Filled,
@@ -104,6 +104,14 @@ enum class ButtonStyle {
 
     /** 没有底，只有字：弹层里退让用的那颗。 */
     Text,
+
+    /**
+     * 错误色的浅底 + 错误色字：删除这类不可撤销的操作。
+     *
+     * 不用实心红：实心只留给「用户来这里就是为了这一下」的主操作，
+     * 而删除通常是面板里顺带的一个动作，抢了主按钮的风头反而更容易误点。
+     */
+    Danger,
 }
 
 /**
@@ -144,6 +152,7 @@ private fun ButtonStyle.containerColor(): Color = when (this) {
     ButtonStyle.Filled -> MaterialTheme.colorScheme.primary
     ButtonStyle.Tonal -> MaterialTheme.colorScheme.primaryContainer
     ButtonStyle.Text -> Color.Transparent
+    ButtonStyle.Danger -> MaterialTheme.colorScheme.errorContainer
 }
 
 @Composable
@@ -151,6 +160,7 @@ private fun ButtonStyle.contentColor(): Color = when (this) {
     ButtonStyle.Filled -> MaterialTheme.colorScheme.onPrimary
     ButtonStyle.Tonal -> MaterialTheme.colorScheme.onPrimaryContainer
     ButtonStyle.Text -> MaterialTheme.colorScheme.primary
+    ButtonStyle.Danger -> MaterialTheme.colorScheme.onErrorContainer
 }
 
 /** [Button] 的默认规格。 */

@@ -32,18 +32,23 @@ import com.liomix.virgo.designsystem.Space
  * 底色取 `surfaceContainerHigh` 而不是更浅的 `surfaceContainerLow`：卡片与页面底色
  * 本来只差一个明度台阶，取最浅那档再乘 60% 的不透明度，差值小到调滑块也看不出变化 ——
  * 控件就在那儿，拖了却没反应。深一档，浓度才有可调的空间。
+ *
+ * @param containerAlpha 底色浓度（1 = 实心）。默认跟随外观设置里的「卡片浓度」；
+ *   只有一个地方要覆盖它：**拖动中被举起来的那张副本**。它压在别的卡片上方，
+ *   半透明会与下面的卡叠成一块更亮的条 —— 那正是「拖着拖着出现一条白带」的来源。
  */
 @Composable
 fun Card(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    containerAlpha: Float = LocalAppearance.current.appearance.cardAlpha,
     contentPadding: PaddingValues = PaddingValues(Space.lg),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = MaterialTheme.shapes.large
     val style = GlassStyle(
-        fill = containerColor.copy(alpha = LocalAppearance.current.appearance.cardAlpha),
+        fill = containerColor.copy(alpha = containerAlpha),
         edge = MaterialTheme.colorScheme.outlineVariant.copy(alpha = CardEdgeAlpha),
     )
 
