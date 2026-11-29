@@ -2,6 +2,7 @@ package com.liomix.virgo.feature.detect
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -50,6 +51,7 @@ internal fun IpTableWebView(
     holder: WebViewHolder,
     dark: Boolean,
     modifier: Modifier = Modifier,
+    onPageLoaded: () -> Unit = {},
 ) {
     var contentHeightPx by remember { mutableStateOf(0) }
     val script = remember(dark) { pageAdapter(dark = dark) }
@@ -100,6 +102,8 @@ internal fun IpTableWebView(
                         override fun onPageFinished(view: WebView, url: String) {
                             // 页面换了一次，适配脚本得重新装一遍（样式与观察者都在页面里）。
                             view.evaluateJavascript(holder.script, null)
+                            // 下拉刷新的「刷完了」以这里为准：页面换完了，剩下的填充是它自己的事。
+                            onPageLoaded()
                         }
 
                         // 首次加载之后的一切导航都吃掉：卡片里的链接不该把这一页变成浏览器。
@@ -160,7 +164,16 @@ internal class WebViewHolder {
  * 这里把那个请求直接吃掉，滚动只由手指发起。
  */
 private class CardWebView(context: android.content.Context) : WebView(context) {
+
     override fun requestRectangleOnScreen(rect: android.graphics.Rect?, immediate: Boolean): Boolean = false
+
+    /**
+     * 不接触摸：这张表是「内容」，不是「应用」。
+     *
+     * 手势要归页面 —— 上下滚动、下拉刷新都得由外层的 LazyColumn 统一处理，一页只留一条
+     * 滚动轴。表里的链接本来就拦了、扩展区本来就自动展开了，所以不接管触摸并不损失功能。
+     */
+    override fun onTouchEvent(event: MotionEvent): Boolean = false
 }
 
 /** JS 回调：容器有多高。桥在后台线程调回来，所以先 `post` 到主线程再写 Compose 状态。 */
