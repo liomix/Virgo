@@ -7,17 +7,19 @@ internal const val BridgeName = "Virgo"
 private const val StyleId = "virgo-page-style"
 
 /**
- * 适配脚本：在页面里跑，四个职责。
+ * 适配脚本：在页面里跑，五个职责。
  *
  * - **装样式**（[PageStyle]）：找不到就补一个；内容被改过就写回去。
  * - **跟随主题**：站点自己的深色模式就是 `<html>` 上的一个类（`bulma-theme-dark`），
  *   我们把它按当前主题置位。这样那张表的深浅由它自己那套规则负责，不需要我们逐条覆盖
  *   文字色 —— 覆盖 Tailwind 的几十个类名是永远补不完的。
  * - **展开扩展**：卡片默认只显示前几段，剩下的在 `.expand-btn-container` 里
- *   （按钮 `title` 为「显示扩展」）。点一次即可；展开后文案变「隐藏扩展」，不会来回切，
- *   用户也还能自己按回去。
+ *   （按钮 `title` 为「显示扩展」）。点一次即可；展开后文案变「隐藏扩展」，不会来回切。
+ * - **删几行**：有些字段（AS 域名、IP 范围、浏览器指纹）对「查自己 IP」这件事没用，
+ *   占的却是一整行。按字段名精确匹配着删，见 [HIDDEN_TITLES]。
  * - **回报高度**：把容器真实高度换算成物理像素交给 Kotlin（CSS px 乘 `devicePixelRatio`），
  *   外层据此定 WebView 高度 —— 一页只有一条滚动轴。
+ * - **长值滚动**：等宽那一栏（IP / 哈希）放不下时挂上滚动动画，见 `loop()`。
  *
  * ## 为什么是 MutationObserver 而不是定时器
  *
@@ -37,6 +39,13 @@ internal fun pageAdapter(dark: Boolean): String = """
   var BRIDGE = '$BridgeName';
   var DARK = $dark;
 
+  // 这些字段留着没有信息量，整行删掉。（字段名就是文案，站点里是静态文本。）
+  var HIDDEN_TITLES = ['AS域名', 'IP范围', '浏览器指纹'];
+
+  // 循环滚动的空档与速度：两段文字之间留 40px，按 40px/s 走。
+  var LOOP_GAP = 40;
+  var LOOP_SPEED = 40;
+
   function ensureStyle() {
     var el = document.getElementById(STYLE_ID);
     if (!el) {
@@ -54,6 +63,53 @@ internal fun pageAdapter(dark: Boolean): String = """
   function expand() {
     var button = document.querySelector('.expand-btn-container');
     if (button && button.title === '显示扩展') button.click();
+  }
+
+  function prune() {
+    var labels = document.querySelectorAll('.info-key, .geo-source');
+    for (var i = 0; i < labels.length; i++) {
+      var label = labels[i];
+      var title = (label.textContent || '').trim();
+      if (HIDDEN_TITLES.indexOf(title) < 0) continue;
+
+      var parent = label.parentElement;
+      if (!parent) continue;
+      // 父级里若还有别的字段名，说明它是共享容器（一行里并排放着几个字段）：
+      // 那时只藏这一格和紧挨着的值，藏父级会伤到同排的其它字段。
+      if (parent.querySelectorAll('.info-key, .geo-source').length > 1) {
+        label.style.display = 'none';
+        var value = label.nextElementSibling;
+        if (value) value.style.display = 'none';
+      } else {
+        parent.style.display = 'none';
+      }
+    }
+  }
+
+  // 放不下的值：两份副本首尾相接，无限平移（样式见 PageStyle 里的 @keyframes）。
+  function loop() {
+    var nodes = document.querySelectorAll('.info-value.font-mono');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var text = (el.textContent || '').trim();
+      if (!text) continue;
+
+      // 文本换了就撤掉循环、回到单份再量：单份状态才量得出真实文字宽度。
+      if (el.getAttribute('data-virgo') !== text) {
+        el.classList.remove('virgo-loop');
+        el.removeAttribute('data-virgo');
+      }
+      if (el.classList.contains('virgo-loop')) continue;
+
+      if (el.scrollWidth - el.clientWidth <= 4) continue;
+
+      var shift = el.scrollWidth + LOOP_GAP;
+      el.setAttribute('data-virgo', text);
+      el.style.setProperty('--virgo-gap', LOOP_GAP + 'px');
+      el.style.setProperty('--virgo-shift', '-' + shift + 'px');
+      el.style.setProperty('--virgo-dur', Math.max(6, shift / LOOP_SPEED) + 's');
+      el.classList.add('virgo-loop');
+    }
   }
 
   var watched = null;
@@ -77,6 +133,8 @@ internal fun pageAdapter(dark: Boolean): String = """
       ensureStyle();
       applyTheme();
       expand();
+      prune();
+      loop();
       report();
     });
   }
