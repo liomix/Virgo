@@ -51,15 +51,17 @@ import kotlin.math.min
  * 标签栏的一项。
  *
  * @param label 文字标签；[emphasized] 为 true 时这段文字不显示，只留作可访问描述。
- * @param iconRes lottie 资源（`res/raw/` 里的 json）。
+ * @param iconRes lottie 资源（`res/raw/` 里的 json）。`null` = 纯文字项（顶栏的模式切换用它）：
+ *   没有图标的槽位要整块去掉，否则文字会被顶到栏底，与有图标的那一栏对不齐。
  * @param emphasized 强调项：渲染成一枚实心圆，且**持续循环播放**。底部导航的「首页」是这一档。
+ *   必须是带图标的项，纯文字项没有可放进圆里的东西。
  * @param iconSize 覆盖默认图标尺寸。不同素材的画板留白不一样，用同一个值套所有图标会出现
  *   「数值一样大、看着不一样大」；哪个偏小就单独调它。
  */
 @Immutable
 data class TabBarItem(
     val label: String,
-    @RawRes val iconRes: Int,
+    @RawRes val iconRes: Int? = null,
     val emphasized: Boolean = false,
     val iconSize: Dp? = null,
 )
@@ -212,29 +214,38 @@ private fun PlainTab(item: TabBarItem, selected: Boolean) {
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        // 固定高度的槽位：各素材的 iconSize 不一样（设置那个要补偿 36dp），
-        // 如果让图标自己撑高，文字会被顶下来，五项的基线就对不齐了。
-        Box(
-            modifier = Modifier.height(TabBarDefaults.IconSlotSize),
-            contentAlignment = Alignment.Center,
-        ) {
-            key(epoch) {
-                LottieIcon(
-                    rawRes = item.iconRes,
-                    size = item.iconSize ?: TabBarDefaults.IconSize,
-                    tint = tint,
-                    // 只播一次：换页反馈一次就够，停在末帧。
-                    iterations = 1,
-                    playing = started,
-                    // 没播过的项静止在末帧：部分素材的首帧是缩小状态，停在首帧会显得比同类小。
-                    idleProgress = 1f,
-                    contentDescription = null,
-                )
+        val iconRes = item.iconRes
+        if (iconRes != null) {
+            // 固定高度的槽位：各素材的 iconSize 不一样（设置那个要补偿 36dp），
+            // 如果让图标自己撑高，文字会被顶下来，五项的基线就对不齐了。
+            Box(
+                modifier = Modifier.height(TabBarDefaults.IconSlotSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                key(epoch) {
+                    LottieIcon(
+                        rawRes = iconRes,
+                        size = item.iconSize ?: TabBarDefaults.IconSize,
+                        tint = tint,
+                        // 只播一次：换页反馈一次就够，停在末帧。
+                        iterations = 1,
+                        playing = started,
+                        // 没播过的项静止在末帧：部分素材的首帧是缩小状态，停在首帧会显得比同类小。
+                        idleProgress = 1f,
+                        contentDescription = null,
+                    )
+                }
             }
         }
         Text(
             text = item.label,
-            style = MaterialTheme.typography.labelSmall,
+            // 纯文字项没有图标占位，用小一号的字会显得这一格是空的；带图标的仍用小字，
+            // 免得文字比图标还抢眼。
+            style = if (iconRes == null) {
+                MaterialTheme.typography.titleSmall
+            } else {
+                MaterialTheme.typography.labelSmall
+            },
             color = tint,
             maxLines = 1,
         )
@@ -249,6 +260,10 @@ private fun PlainTab(item: TabBarItem, selected: Boolean) {
  */
 @Composable
 private fun EmphasisIcon(item: TabBarItem, selected: Boolean) {
+    // 强调项必须带图标：圆里没有别的东西可放。纯文字项走不到这条分支（调用方按 emphasized 分流），
+    // 这里直接不画，比在圆里塞一段文字更像"坏了"要好。
+    val iconRes = item.iconRes ?: return
+
     val circleColor = MaterialTheme.colorScheme.onSurface
     val iconColor by animateColorAsState(
         targetValue = if (selected) {
@@ -282,7 +297,7 @@ private fun EmphasisIcon(item: TabBarItem, selected: Boolean) {
         contentAlignment = Alignment.Center,
     ) {
         LottieIcon(
-            rawRes = item.iconRes,
+            rawRes = iconRes,
             size = item.iconSize ?: TabBarDefaults.EmphasisIconSize,
             tint = iconColor,
             // 强调项是入口：选中时一直循环。

@@ -1,0 +1,22 @@
+package com.liomix.virgo.data.model
+
+import androidx.compose.runtime.Immutable
+
+/**
+ * 一个节点。
+ *
+ * [delay] 用 `null` 而不是 `0` 或 `-1` 表示「还没测过」：延迟是会变少的，
+ * 但「没有数字」和「数字是 0」是两件事 —— 前者排序要排在最后，后者会排在最前。
+ *
+ * [selected] 是内核给的「这一组当前用的是谁」，不是用户刚点的那一下。界面只读不写，
+ * 写要经过 `patchSelector`，否则界面显示的选中和实际流量走的不是同一条。
+ */
+@Immutable
+data class ProxyNode(
+    val name: String,
+    /** 协议类型，内核给的是小写（`ss` / `vmess` / `trojan`…）。 */
+    val type: String = "",
+    /** 延迟（毫秒）；`null` = 还没测过。 */
+    val delay: Int? = null,
+    val selected: Boolean = false,
+)
