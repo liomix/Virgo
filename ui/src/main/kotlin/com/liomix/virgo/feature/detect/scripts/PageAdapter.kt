@@ -65,7 +65,7 @@ internal fun pageAdapter(dark: Boolean): String = """
   var TITLE_LIKE = ['人机流量比', 'WebRTC泄露', '位置'];
 
   // 循环滚动的空档与速度：两段文字之间留 40px，按 40px/s 走。
-  var LOOP_GAP = 40;
+  var LOOP_GAP = 24;
   var LOOP_SPEED = 40;
 
   function norm(text) { return (text || '').replace(/\s+/g, ''); }
@@ -202,12 +202,27 @@ internal fun pageAdapter(dark: Boolean): String = """
     }
   }
 
+  // 可见文字：图片用 alt 代替（国旗是 <img alt="🇨🇳">，textContent 里没有它，
+  // 直接取 textContent 的话副本上那面旗就没了）。
+  function visibleText(el) {
+    var out = '';
+    var nodes = el.childNodes;
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.nodeType === 3) out += node.nodeValue;
+      else if (node.nodeType === 1) {
+        out += node.tagName === 'IMG' ? (node.getAttribute('alt') || '') : visibleText(node);
+      }
+    }
+    return out.replace(/\s+/g, ' ').trim();
+  }
+
   // 放不下的值：两份副本首尾相接，无限平移（样式见 PageStyle 里的 @keyframes）。
   function loop() {
     var nodes = document.querySelectorAll('.info-value.font-mono');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
-      var text = (el.textContent || '').trim();
+      var text = visibleText(el);
       if (!text) continue;
 
       // 文本换了就撤掉循环、回到单份再量：单份状态才量得出真实文字宽度。
@@ -219,12 +234,23 @@ internal fun pageAdapter(dark: Boolean): String = """
 
       if (el.scrollWidth - el.clientWidth <= 4) continue;
 
-      var shift = el.scrollWidth + LOOP_GAP;
+      // origin：原件（隐形但占位）那一段的宽度，动画要从这里左移过去才是第 1 个字。
+      var origin = el.scrollWidth;
       el.setAttribute('data-virgo', text);
       el.style.setProperty('--virgo-gap', LOOP_GAP + 'px');
-      el.style.setProperty('--virgo-shift', '-' + shift + 'px');
-      el.style.setProperty('--virgo-dur', Math.max(6, shift / LOOP_SPEED) + 's');
+      el.style.setProperty('--virgo-origin', origin + 'px');
       el.classList.add('virgo-loop');
+
+      // 行程 = 一份副本的真实宽度，只能等副本渲染出来再量：
+      // 此时 scrollWidth = 原件 + 两份副本。不这么量的话，副本里的国旗（换成 emoji）
+      // 与原件里的 <img> 宽度差几像素，走完一圈就会在那几像素上「缩一下」。
+      var tile = (el.scrollWidth - origin) / 2;
+      if (tile <= LOOP_GAP) {
+        el.classList.remove('virgo-loop');
+        continue;
+      }
+      el.style.setProperty('--virgo-shift', tile + 'px');
+      el.style.setProperty('--virgo-dur', Math.max(6, tile / LOOP_SPEED) + 's');
     }
   }
 
