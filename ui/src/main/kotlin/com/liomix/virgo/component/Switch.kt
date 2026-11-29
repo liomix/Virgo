@@ -1,0 +1,277 @@
+package com.liomix.virgo.component
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.liomix.virgo.designsystem.Motion
+import kotlin.math.roundToInt
+
+/*
+ * 轨道尺寸、拇指行程、投影与内阴影都在 [SwitchSpec] 里。
+ *
+ * 造型来自一段 CSS（`.slider` + `::before`）：可见轨道 37 × 20 是 Telegram 设置项里
+ * Switch 的布局框，CSS 的 60 × 30 加 4px 透明边框按比例缩到这一档。要改大小请改 spec ——
+ * 拨片靠「等宽 + 平移 + 裁切」成立，在调用点套缩放会把圆角和行程的比例一起带歪。
+ */
+
+/** 动效走主题的 Medium（220ms）：开关属于「跟手」的动作，340ms 会显得拖。 */
+private const val SwitchAnimMillis = Motion.Medium
+
+/** 轨道内阴影的强度：按模糊摊薄后的值给。 */
+private val InnerShadowColor = Color.Black.copy(alpha = SwitchSpec.InnerShadowAlpha)
+
+/** 拨片投影的颜色：与内阴影同源，只是不透明一档。 */
+private val ThumbShadowColor = Color.Black.copy(alpha = 0.18f)
+
+/**
+ * 胶囊开关。
+ *
+ * 造型来自一段 CSS（`.slider` + `::before`）：**拨片不是圆形拇指，而是一整块和轨道等宽的
+ * 胶囊**，靠轨道裁切只露出其中一半。因此关的时候拨片是「左边齐、右边圆」，开的时候翻过来
+ * —— 换成一个圆形拇指就没有这个形状特征了，那是 Material / Telegram 的开关。
+ *
+ * 三个位置（CSS 的 `translateX`，按比例缩到 ±[SwitchSpec.ThumbTravel]）：
+ * - 关 → 贴左，露出左半；
+ * - 按住 → 居中，整块盖住轨道（CSS 的 `:active`，也是这个组件唯一的按压反馈；
+ *   没有水波纹，因为拨片自己会「张开」）；
+ * - 开 → 贴右，露出右半。
+ *
+ * 颜色全部走主题，不写死 CSS 里的 `#2196F3` / `lightgray` / `#fff`：
+ * - 轨道关 = `surfaceContainerHighest`（≈ CSS 的 lightgray，日夜两套下都能和页面底色分出边界）；
+ * - 轨道开 = `primary`，跟着用户的配色预设走；
+ * - 拨片 = 近白。日间取 `surfaceContainerLowest`（纯白，与 CSS 的 `#fff` 一致），
+ *   **夜间不能也用它** —— 夜间的 `surfaceContainerLowest` 是近黑，拨片会和轨道糊成一块，
+ *   所以夜间改用 `onSurface`（近白）。
+ *
+ * 两种用法：
+ * - **独立开关**：传 [onCheckedChange]。点击槽会自动补到 48dp 高（轨道 20dp 居中），
+ *   满足最小触控目标；这时别把它放进一个自己也 `toggleable` 的行里，否则两个手势会打架。
+ * - **开关行里的指示器**：`onCheckedChange = null`，手势交给整行。此时组件**一个手势都不挂**，
+ *   点在这一块上会直接落到行上 —— 这点很关键：M3 的只读开关会挂一个 `enabled = false` 的
+ *   `toggleable`，在部分版本上仍会吃掉触摸，表现就是「点开关没反应，只能点文字」。
+ *   想把按压反馈也带过去，就把行的 `interactionSource` 传进来。
+ *
+ * @param checked 当前状态；组件不自己存开关态
+ * @param onCheckedChange 传了就自己接点击（独立开关）；传 null 表示手势由外层行负责，
+ *   组件退化成纯视觉、不挂任何手势
+ * @param enabled 置灰；自己接点击时同时吞掉点击并被无障碍报成「已禁用」
+ * @param interactionSource 手势不在自己身上时（开关行），把行的按压源传进来，
+ *   拨片才会跟着「张开」；不传则自建一个
+ */
+@Composable
+fun Switch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
+) {
+    // 外部给了就用外部的：开关行里手势握在行上，按压状态得从行那边传过来，
+    // 否则按在开关这一块上拨片不会「张开」。
+    val ownSource = remember { MutableInteractionSource() }
+    val pressSource = interactionSource ?: ownSource
+    val pressed by pressSource.collectIsPressedAsState()
+    val colors = rememberSwitchColors()
+
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) colors.trackOn else colors.trackOff,
+        animationSpec = tween(SwitchAnimMillis, easing = Motion.Standard),
+        label = "switchTrackColor",
+    )
+
+    // 0 = 贴左（关），0.5 = 居中（按住），1 = 贴右（开）。
+    // 用「位置」而不是「开关态 + 按压态」两个动画：按住时从任何一端滑到中间都是同一条插值，
+    // 松开后再从中间回到目标端，CSS 的两个 transition 叠在一起就是这个效果。
+    val anchor = when {
+        pressed -> 0.5f
+        checked -> 1f
+        else -> 0f
+    }
+    val progress by animateFloatAsState(
+        targetValue = anchor,
+        animationSpec = tween(SwitchAnimMillis, easing = Motion.Standard),
+        label = "switchThumbProgress",
+    )
+    val travelPx = with(LocalDensity.current) { SwitchSpec.ThumbTravel.toPx() }
+    // -行程 .. +行程：progress 0.5 时正好停在窗口正中（拨片盖满整条轨道）。
+    val thumbOffsetPx = ((progress - 0.5f) * 2f * travelPx)
+
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else SwitchSpec.DisabledAlpha)
+            .then(
+                if (onCheckedChange == null) {
+                    // 纯视觉：**一个手势都不挂**，点在这一块上会直接穿透到外层行。
+                    Modifier.size(SwitchSpec.TrackWidth, SwitchSpec.TrackHeight)
+                } else {
+                    // 独立开关：点击槽补到 48dp 高（轨道居中），够最小触控目标。
+                    Modifier
+                        .size(width = SwitchSpec.TrackWidth, height = SwitchSpec.TouchTargetHeight)
+                        .toggleable(
+                            value = checked,
+                            onValueChange = { onCheckedChange(it) },
+                            enabled = enabled,
+                            role = Role.Switch,
+                            interactionSource = pressSource,
+                            // 不要水波纹：按压反馈由拨片的「张开」给出，再叠一层涟漪会互相打架。
+                            indication = null,
+                        )
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = SwitchSpec.TrackWidth, height = SwitchSpec.TrackHeight)
+                .clip(CircleShape)
+                .background(trackColor)
+                // 内阴影必须夹在「底色」和「拨片」之间：`drawBehind` 画的正是子项之前那一刻，
+                // 所以阴影盖得住底色、又压不到拨片上（CSS 的 inset shadow 也是这样被 ::before 盖住的）。
+                .drawBehind { drawTrackInnerShadow() },
+        ) {
+            // 活动窗口：拨片被裁在这里面，多出来的那半块看不见。
+            Box(
+                modifier = Modifier
+                    .padding(SwitchSpec.ThumbInset)
+                    .clip(CircleShape),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(thumbOffsetPx.roundToInt(), 0) }
+                        .size(width = SwitchSpec.ThumbWidth, height = SwitchSpec.ThumbHeight)
+                        // 投影是整块拨片的：平移出去的那半边被窗口裁掉，所以只在露出来的那一侧看到影子 ——
+                        // 这正是 CSS 里 `overflow: hidden` 裁掉 `box-shadow` 的结果，也是这个造型的「厚度」来源。
+                        .shadow(
+                            elevation = SwitchSpec.ThumbShadowElevation,
+                            shape = CircleShape,
+                            clip = false,
+                            ambientColor = ThumbShadowColor,
+                            spotColor = ThumbShadowColor,
+                        )
+                        .background(colors.thumb, CircleShape),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 轨道内阴影：CSS `box-shadow: inset 0 0 10px rgba(0,0,0,.25)`。
+ *
+ * 不真的做一次模糊：Compose 里要对一个形状做「内阴影」要么离屏渲染一遍再反转 alpha，
+ * 要么手写带 `BlurMaskFilter` 的 nativeCanvas（低版本会被硬件加速吞掉）。
+ * 这里用两条交叉的线性渐变近似 —— 上下一道、左右一道，各自从边缘往内 [SwitchSpec.InnerShadowBlur]
+ * 化到透明。拨片是圆角胶囊、整条轨道才 37 × 20，两者在屏幕上的差别看不出来，
+ * 却省掉一个离屏图层。
+ */
+private fun DrawScope.drawTrackInnerShadow() {
+    val fadeY = (SwitchSpec.InnerShadowBlur.toPx() / size.height).coerceIn(0f, 0.5f)
+    val fadeX = (SwitchSpec.InnerShadowBlur.toPx() / size.width).coerceIn(0f, 0.5f)
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to InnerShadowColor,
+            fadeY to Color.Transparent,
+            1f - fadeY to Color.Transparent,
+            1f to InnerShadowColor,
+        ),
+    )
+    drawRect(
+        brush = Brush.horizontalGradient(
+            0f to InnerShadowColor,
+            fadeX to Color.Transparent,
+            1f - fadeX to Color.Transparent,
+            1f to InnerShadowColor,
+        ),
+    )
+}
+
+/** 开关的三处用色。 */
+private class SwitchColors(
+    val trackOff: Color,
+    val trackOn: Color,
+    val thumb: Color,
+)
+
+/**
+ * 从主题推颜色。
+ *
+ * 判断日夜读的是 `background` 的亮度而不是 `isSystemInDarkTheme()`：App 的夜间模式是用户
+ * 手动切的，系统可能仍是日间，只有色板才反映「现在到底画在哪套底色上」。
+ */
+@Composable
+private fun rememberSwitchColors(): SwitchColors {
+    val scheme = MaterialTheme.colorScheme
+    val night = scheme.background.luminance() < 0.5f
+    return remember(scheme, night) {
+        SwitchColors(
+            trackOff = scheme.surfaceContainerHighest,
+            trackOn = scheme.primary,
+            thumb = if (night) scheme.onSurface else scheme.surfaceContainerLowest,
+        )
+    }
+}
+
+/**
+ * 开关的物理规格。
+ *
+ * 这几个数不是随便定的：拨片靠「等宽 + 平移 + 裁切」成立，轨道变宽、内缩变大都得成组调，
+ * 所以放在一处，别在调用点套 `scale`。需要多尺寸时再提到 designsystem 做 token。
+ */
+private object SwitchSpec {
+    val TrackWidth = 37.dp
+    val TrackHeight = 20.dp
+
+    /** 拇指相对轨道的四周内缩。 */
+    val ThumbInset = 2.dp
+
+    /** 拇指宽度：轨道宽度减去两侧内缩。 */
+    val ThumbWidth = TrackWidth - ThumbInset * 2
+
+    /** 拇指高度。 */
+    val ThumbHeight = TrackHeight - ThumbInset * 2
+
+    /** 拇指横向可移动距离的一半 —— 也是圆点到胶囊的插值终点。 */
+    val ThumbTravel = ThumbWidth / 2
+
+    /** 拇指投影高度。开关压在浅色行上，靠它和底色分开。 */
+    val ThumbShadowElevation = 2.dp
+
+    /** 轨道内侧阴影的模糊半径。 */
+    val InnerShadowBlur = 5.dp
+
+    /** 轨道内侧阴影的黑色透明度。 */
+    const val InnerShadowAlpha = 0.13f
+
+    /** 禁用态整体透明度。 */
+    const val DisabledAlpha = 0.45f
+
+    /** 独立开关的触控高度：补到 48dp 才满足最小触控目标。 */
+    val TouchTargetHeight = 48.dp
+}

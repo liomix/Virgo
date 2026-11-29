@@ -5,7 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.liomix.virgo.designsystem.VirgoTheme
-import com.liomix.virgo.shell.AppShell
+import com.liomix.virgo.navigation.TopLevelPager
 
 /**
  * 新 UI 的宿主 Activity。
@@ -22,7 +22,7 @@ class VirgoUiActivity : ComponentActivity() {
 
         setContent {
             VirgoTheme {
-                AppShell()
+                TopLevelPager()
             }
         }
     }

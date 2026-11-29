@@ -37,9 +37,13 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
+    // 动画图标（LottieIcon）：放 res/raw 里的 json
+    implementation("com.airbnb.android:lottie-compose:6.7.1")
+
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
-    // 导航：Navigation Compose（Navigation 3 要求 compileSdk 36 + AGP 8.9.1，主工程不满足）
-    implementation("androidx.navigation:navigation-compose:2.8.9")
+    // 顶级页面用 Pager 承载，暂不需要 Navigation Compose；
+    // 第一个二级页面出现时再把它加回来（届时 Pager 会成为一个目的地）。
 }
