@@ -56,10 +56,53 @@ internal val PageStyle: String = """
     .card-container { padding-left: 0 !important; padding-right: 0 !important; max-width: 100% !important; }
     .my-ip-container { padding: 0 !important; }
     .iptable-container { padding: 8px 0 !important; }
-    .iptable-container > * { padding: 6px 0 !important; }
 
     /* 字段名列原本固定 120px（占 328 的三分之一），而最长也就「人机流量比」五个字。 */
     .info-key { min-width: 88px !important; }
+
+    /* ---- 分区：每段一块卡片 ---- */
+
+    /* 段的包裹层被抽成 display:contents 之后，每段本身成了容器的直接子元素，
+       所以「一段 = 一张卡」可以在这一层上直接画。组内不留缝、不圆角；
+       组的第一块圆上角、最后一块圆下角，两块拼起来仍然是一张卡片 —— 这样
+       不用把几段塞进同一个 DOM 父级（那正是会跟 Vue 打架的做法）。 */
+    .iptable-container > * {
+      background: rgba(255, 255, 255, 0.66) !important;
+      padding: 12px 14px !important;
+    }
+
+    html.bulma-theme-dark .iptable-container > * {
+      background: rgba(255, 255, 255, 0.05) !important;
+    }
+
+    .iptable-container > .virgo-card-start {
+      border-top-left-radius: 14px;
+      border-top-right-radius: 14px;
+      margin-top: 8px;
+    }
+
+    .iptable-container > .virgo-card-end {
+      border-bottom-left-radius: 14px;
+      border-bottom-right-radius: 14px;
+      padding-bottom: 14px !important;
+    }
+
+    /* 段落标题：统一到「IP」那一行的大小与颜色。
+       原本它们有的是 #555 的灰、有的只有 12px，压在一堆行里分不出层。 */
+    .info-key,
+    .virgo-title {
+      font-size: 15px !important;
+      font-weight: 700 !important;
+      color: #1a1a1a !important;
+    }
+
+    html.bulma-theme-dark .info-key,
+    html.bulma-theme-dark .virgo-title {
+      color: #e8e8f0 !important;
+    }
+
+    /* 底部那枚展开箭头：扩展区本来就会被自动展开，这个按钮只剩下「多一个图标」。 */
+    .expand-btn-container { display: none !important; }
 
     /* 风险条原本两侧各缩进 12.5%，只占中间 75%。刻度要能一眼读出位置，给它满宽。 */
     .colormap-container { padding: 0 !important; margin: 8px 0 !important; }

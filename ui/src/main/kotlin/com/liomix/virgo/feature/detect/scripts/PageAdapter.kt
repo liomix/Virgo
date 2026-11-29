@@ -56,6 +56,14 @@ internal fun pageAdapter(dark: Boolean): String = """
   // 自上而下想要的顺序。缺哪段就自动跳过。
   var SECTION_ORDER = ['IP', 'IP来源', 'IP属性', '人机流量比', 'WebRTC泄露', '位置', 'IPPure系数', 'Cloudflare系数'];
 
+  // 分哪几段拼一张卡：组的第一块圆上角、最后一块圆下角。
+  //   [IP] [来源 属性 人机流量比 WebRTC] [位置] [IPPure系数 Cloudflare系数]
+  var CARD_STARTS = [0, 1, 5, 6];
+  var CARD_ENDS = [0, 4, 5, 7];
+
+  // 这几个是「段内的字段名」，但用户要求它们和段落标题一样大。
+  var TITLE_LIKE = ['人机流量比', 'WebRTC泄露', '位置'];
+
   // 循环滚动的空档与速度：两段文字之间留 40px，按 40px/s 走。
   var LOOP_GAP = 40;
   var LOOP_SPEED = 40;
@@ -179,6 +187,11 @@ internal fun pageAdapter(dark: Boolean): String = """
 
       lift(block, container);
       if (block.style.order !== String(index)) block.style.order = String(index);
+
+      if (CARD_STARTS.indexOf(index) >= 0) block.classList.add('virgo-card-start');
+      if (CARD_ENDS.indexOf(index) >= 0) block.classList.add('virgo-card-end');
+      if (TITLE_LIKE.indexOf(title) >= 0) label.classList.add('virgo-title');
+
       placed[title] = true;
     }
 
