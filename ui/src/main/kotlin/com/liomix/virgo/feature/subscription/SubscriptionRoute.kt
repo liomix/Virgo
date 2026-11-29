@@ -34,6 +34,7 @@ fun SubscriptionRoute(viewModel: SubscriptionViewModel = viewModel()) {
             save = viewModel::update,
             delete = viewModel::remove,
             refresh = viewModel::refresh,
+            refreshAll = viewModel::refreshAll,
         )
     }
 

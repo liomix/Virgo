@@ -145,6 +145,9 @@ fun ToastHost(
                     size = ToastDefaults.IconSize,
                     // 素材自带配色（奶油底 + 勾），染色会糊成一团。
                     themed = false,
+                    // 图形只占画布约八成（见 [ToastDefaults.IconZoom]），
+                    // 不放大这一圈，28dp 的框里真正画出来的只有 22dp。
+                    zoom = ToastDefaults.IconZoom,
                     iterations = 1,
                 )
                 Spacer(Modifier.width(ToastDefaults.IconGap))
@@ -164,9 +167,19 @@ object ToastDefaults {
     const val DurationMs = 2_400L
 
     /** 图标边长：比正文大一圈，撑得住两行字的提示。 */
-    val IconSize = 24.dp
+    val IconSize = 28.dp
 
-    val IconGap = Space.sm
+    /**
+     * 画布留白补偿：`toast.json` 的图形只占画布的约 80%（512×512，按图层变换累乘估的包围盒），
+     * 不放大这一圈，28dp 的框里真正画出来的只有 22dp。
+     *
+     * 取 1.2 而不是精确的 1/0.785：素材里有一段下落的动画，包围盒不是居中的，
+     * 放太满会把边缘顶出框外。1.2 让图形几乎填满，又留了一点余量。
+     */
+    const val IconZoom = 1.2f
+
+    /** 图标与文字的间距：图标本身已经带了一圈留白，这里再留 8dp 就散了。 */
+    val IconGap = Space.xs
 
     /** 最宽到哪儿：再长就换行，不要横成一条横幅。 */
     val MaxWidth = 320.dp

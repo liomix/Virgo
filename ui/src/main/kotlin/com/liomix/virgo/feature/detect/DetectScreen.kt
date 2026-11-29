@@ -43,6 +43,7 @@ fun DetectScreen(modifier: Modifier = Modifier) {
         DetectCache.reload()
     }
 
+    // 刷新是组件：这一页要真的去拉数据，所以自己套一层。拉扯感由骨架提供，不归这里管。
     PullRefresh(
         isRefreshing = DetectCache.reloading,
         onRefresh = DetectCache::reload,

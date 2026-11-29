@@ -21,4 +21,9 @@ data class SubscriptionUiState(
      * 一个全局开关会让两张卡同时转，第二张明明没在请求。
      */
     val refreshing: Set<String> = emptySet(),
+    /**
+     * 正在「下拉刷新全部」。与 [refreshing] 分开：那个是某一条的刷新图标在转，
+     * 这个是页面顶部那颗指示器在转；两者不同时出现，也不互相顶替。
+     */
+    val refreshingAll: Boolean = false,
 )

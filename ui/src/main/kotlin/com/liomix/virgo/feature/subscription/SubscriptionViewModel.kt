@@ -35,15 +35,24 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
     /** 正在刷新的条目。界面靠它决定哪张卡的刷新图标该转。 */
     private val refreshing = MutableStateFlow<Set<String>>(emptySet())
 
+    /** 「下拉刷新全部」正在进行。与上面那个分开，见 [SubscriptionUiState.refreshingAll]。 */
+    private val refreshingAll = MutableStateFlow(false)
+
     val uiState: StateFlow<SubscriptionUiState> =
-        combine(repository.items, importing, refreshing) { items, busy, spinning ->
-            SubscriptionUiState(items = items, importing = busy, refreshing = spinning)
+        combine(repository.items, importing, refreshing, refreshingAll) { items, busy, spinning, all ->
+            SubscriptionUiState(
+                items = items,
+                importing = busy,
+                refreshing = spinning,
+                refreshingAll = all,
+            )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(StopTimeoutMs),
             initialValue = SubscriptionUiState(
                 items = repository.items.value,
                 refreshing = refreshing.value,
+                refreshingAll = refreshingAll.value,
             ),
         )
 
@@ -138,6 +147,40 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
                 }
             } finally {
                 refreshing.update { it - id }
+            }
+        }
+    }
+
+    /**
+     * 下拉刷新全部：把每一条远程订阅都问一遍。
+     *
+     * 串行跑而不是并发：几十条同时发请求既没必要，也会让服务端把我们当刷子；
+     * 一串请求对用户来说就是「顶部那颗环转一会儿」。
+     *
+     * 结束一定说一句：只让环转完就消失，用户不知道到底成功了几条。
+     */
+    fun refreshAll() {
+        if (refreshingAll.value) return
+        viewModelScope.launch {
+            refreshingAll.value = true
+            try {
+                val targets = repository.items.value.filter { it.source != Subscription.Source.File }
+                if (targets.isEmpty()) {
+                    say("没有可更新的订阅")
+                    return@launch
+                }
+                val ids = targets.mapTo(HashSet()) { it.id }
+                targets.forEach { repository.refresh(it.id) }
+                val failed = repository.items.value.count { it.id in ids && it.error != null }
+                say(
+                    if (failed == 0) {
+                        "已更新 ${targets.size} 条"
+                    } else {
+                        "${targets.size} 条中有 $failed 条更新失败"
+                    },
+                )
+            } finally {
+                refreshingAll.value = false
             }
         }
     }

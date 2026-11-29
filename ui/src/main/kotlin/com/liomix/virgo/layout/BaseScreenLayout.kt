@@ -1,16 +1,22 @@
 package com.liomix.virgo.layout
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
@@ -18,17 +24,34 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.designsystem.Dimens
 import com.liomix.virgo.designsystem.Space
+import kotlin.math.min
 
 /**
  * 页面环境：外壳量出来的、页面需要知道的那几个值。
@@ -73,6 +96,15 @@ val LocalBottomBarSpace = staticCompositionLocalOf<Dp> { 0.dp }
  *
  * 内容区是一个 [BoxScope]：列表页用 [BaseScreenList]，表单、详情等自由布局直接用它。
  *
+ * ## 拉扯感是骨架的事
+ *
+ * 每一页都能往下拽：内容从顶边被拉长、松手弹回（见 [StretchBox]）。它与「刷新」无关，
+ * 是「手指拽了，界面得有反应」的基础反馈 —— 只有个别页面拽得动、别处拽不动，
+ * 用户会以为是卡了。
+ *
+ * **刷新是组件**（[com.liomix.virgo.component.PullRefresh]），由真的需要拉数据的页面
+ * 自己套在内容外面。骨架不掺和这件事：没有数据可拉的页面，不该出现一个「正在刷新」的环。
+ *
  * @param header 顶部插槽：传了就在内容之上铺一条（通常是 shell 的 TopBar）。
  *   `null` 表示这个页面没有顶栏，内容直接从顶部开始。
  * @param backgroundBrush 全局背景；`null` 表示用主题纯色底
@@ -116,7 +148,9 @@ fun BaseScreenLayout(
             ) {
                 // 故意**不**在这里扣掉底栏高度：内容要能从悬浮底栏下面滚过去，
                 // 玻璃才有东西可模糊。让位交给内容自己（列表用 contentPadding 兜底）。
-                content()
+                StretchBox(modifier = Modifier.fillMaxSize()) {
+                    content()
+                }
             }
         }
     }
@@ -140,17 +174,209 @@ fun BaseScreenList(
         header = header,
         backgroundBrush = backgroundBrush,
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = Dimens.screenPadding,
-                end = Dimens.screenPadding,
-                top = Space.sm,
-                // 最后一项要能滚到悬浮底栏之上，所以底部留白 = 底栏占位 + 一点余量。
-                bottom = LocalScreenChrome.current.bottomInset + Space.xxl,
-            ),
-            verticalArrangement = Arrangement.spacedBy(Space.sm),
-            content = content,
-        )
+        // 要拿到视口高度才能算「内容还差多少才够一屏」，所以套一层 BoxWithConstraints。
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val listState = rememberLazyListState()
+            val slop = rememberStretchSlop(listState, maxHeight)
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = Dimens.screenPadding,
+                    end = Dimens.screenPadding,
+                    top = Space.sm,
+                    // 最后一项要能滚到悬浮底栏之上，所以底部留白 = 底栏占位 + 一点余量。
+                    bottom = LocalScreenChrome.current.bottomInset + Space.xxl,
+                ),
+                verticalArrangement = Arrangement.spacedBy(Space.sm),
+            ) {
+                content()
+                // 内容不满一屏时补一段空白，让列表始终可滚 1dp —— 见 [rememberStretchSlop]。
+                if (slop > 0.dp) {
+                    item(key = ListSlopKey) { Spacer(Modifier.height(slop)) }
+                }
+            }
+        }
     }
 }
+
+/** 列表尾部那段「凑高度」的空白项。换位计算要把它排除在外。 */
+internal const val ListSlopKey = "virgo.list.slop"
+
+/**
+ * 内容不满一屏时，列表尾部要补多高。
+ *
+ * ## 为什么需要它
+ *
+ * 骨架的拉扯感靠 `LazyColumn` 派发 overscroll 才能拿到手势，而 Compose 只在列表
+ * **还能滚**的时候才派发。内容不满一屏时 `canScrollForward` 为假，一次都不派发 ——
+ * 短列表于是「拉不动」，长短页面的手感就分叉了。
+ *
+ * 补一截空白让可滚范围恒大于 0，代价是滚到底还能再挪一点点（1dp，肉眼不可见）。
+ * Mikomi 的骨架对 `Column + verticalScroll` 用的是 `heightIn(min = 视口 + 1dp)`，
+ * 列表没有可整体垫高的对象，只能在尾部塞一项。
+ *
+ * ## 为什么不会抖
+ *
+ * 这一项自己也算在 `visibleItemsInfo` 里，直接求和会「越补越不够」。所以计算前先把它
+ * 排除掉：补与不补算出来的是同一个数，补上之后不会又要求更多。
+ */
+@Composable
+internal fun rememberStretchSlop(state: LazyListState, viewport: Dp): Dp {
+    val density = LocalDensity.current
+    val viewportPx = with(density) { viewport.toPx() }
+
+    val slop = remember(state, viewportPx) {
+        derivedStateOf {
+            val info = state.layoutInfo
+            val visible = info.visibleItemsInfo
+            val hasSlop = visible.lastOrNull()?.key == ListSlopKey
+            val real = if (hasSlop) visible.dropLast(1) else visible
+            val expected = info.totalItemsCount - if (hasSlop) 1 else 0
+
+            // 还有条目在屏幕外 → 本来就滚得动，不需要补。
+            if (real.isEmpty() || real.size != expected) return@derivedStateOf 0.dp
+
+            val content = real.last().offset + real.last().size - real.first().offset
+            val used = content + info.beforeContentPadding + info.afterContentPadding
+            val gap = viewportPx - used
+            if (gap > 0f) with(density) { (gap + 1f).toDp() } else 0.dp
+        }
+    }
+    return slop.value
+}
+
+/**
+ * 拉扯感的实现：内容已经到顶、手指还在往下拽时，把整块内容沿 Y 轴**拉长**，松手弹回。
+ *
+ * ## 为什么在骨架里，而不是一个「下拉组件」
+ *
+ * 它不产生数据、不显示进度、不需要调用方参与 —— 它就是「手指拽了，界面得有反应」。
+ * 做成组件意味着每页都要记得挂一次，漏挂的那页就拽不动；做成骨架意味着「有页面就有它」。
+ *
+ * 刷新是另一件事，由 [com.liomix.virgo.component.PullRefresh] 负责：那个组件会先把下拉
+ * 吃掉（要算阈值与进度），所以有它的页面，这里的 connection 收到的是 0，两边不会打架。
+ *
+ * ## 为什么是拉伸而不是平移
+ *
+ * 平移看着像页面在往下滑走；把锚点钉在顶边、只放大 Y，才是「手指抓住了上面那块布」。
+ * 4% 是上限：再多，卡片就拉出肉眼可见的纵向变形。
+ *
+ * ## 为什么记「原始距离」而不是每次增量乘系数
+ *
+ * 增量式阻尼会随拖动次数漂移：往回拖一点再往前拖，回不到原处。这里位移是 raw 的
+ * 绝对值映射（[damp]），可逆，来回拖也一致。
+ *
+ * ## 为什么只改绘制
+ *
+ * 缩放写在 `graphicsLayer` 的 lambda 里，读取发生在绘制阶段 —— 手指每移动一像素，
+ * 重绘一次，不重组、不重新测量列表。按常规写法改 padding 或布局，一次下拉就是上百次布局。
+ */
+@Composable
+private fun StretchBox(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val range = with(density) { StretchRange.toPx() }
+    val rawLimit = range * StretchOvershoot
+
+    // 手指累计下拉的距离（px）。缩放由它映射出来。
+    var raw by remember { mutableFloatStateOf(0f) }
+    // 实际绘制用的缩放。只被绘制阶段读取。
+    var scale by remember { mutableFloatStateOf(1f) }
+
+    suspend fun settle() {
+        animate(
+            initialValue = raw,
+            targetValue = 0f,
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        ) { value, _ ->
+            raw = value
+            scale = stretchScale(value, range)
+        }
+    }
+
+    val connection = remember(range, rawLimit) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                // available.y < 0：手指往下拽，而列表已经没有可滚的距离 —— 到顶了。
+                // 剩下的这段不给 overscroll 效果（列表页在内容不满一屏时根本没有），
+                // 转成整块内容的拉伸。
+                if (available.y < 0f && raw < rawLimit) {
+                    raw = (raw - available.y).coerceAtMost(rawLimit)
+                    scale = stretchScale(raw, range)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // 手指往回推时先把拉出来的量收回去，收完才让列表自己滚 ——
+                // 否则回推的第一下列表会先跳一下。
+                if (available.y > 0f && raw > 0f) {
+                    val consumed = min(raw, available.y)
+                    raw -= consumed
+                    scale = stretchScale(raw, range)
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (raw > 0f) {
+                    settle()
+                    // 吃掉这次 fling：内容刚被弹回来，再让它惯性滚一下只会晃。
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    Box(modifier = modifier.nestedScroll(connection)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleY = scale
+                    // 锚点钉在顶边：状态栏与顶栏不动，下面的内容一起被拽长。
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                },
+        ) {
+            content()
+        }
+    }
+}
+
+/** 位移 → 缩放。1 表示没拉动，[StretchRatio] 是拉满时的增量。 */
+private fun stretchScale(raw: Float, range: Float): Float =
+    1f + damp(raw, range) / range * StretchRatio
+
+/**
+ * 越界距离 → 实际位移：`d · (1 - 1 / (x·c/d + 1))`。
+ *
+ * 越拉收益越小，永远拉不满 [range]。与 Android 的 overscroll 是同一条曲线，
+ * 手感上「拉得动但拉不远」。
+ */
+private fun damp(raw: Float, range: Float): Float {
+    if (raw <= 0f) return 0f
+    return range * (1f - 1f / (raw * StretchDamping / range + 1f))
+}
+
+/** 拉满时内容在纵向被拉长多少。再多就拉出可见的变形了。 */
+private const val StretchRatio = 0.04f
+
+/** 阻尼系数，越小越拉不动。0.55 与 Android 的 overscroll 手感一致。 */
+private const val StretchDamping = 0.55f
+
+/** raw 允许超过显示上限的倍数：给「越拉越沉」留出空间。 */
+private const val StretchOvershoot = 3f
+
+/** 位移的计量尺度：拉到这个距离之后基本拉不动了。 */
+private val StretchRange = 180.dp

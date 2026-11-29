@@ -4,9 +4,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +43,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.component.EmptyState
 import com.liomix.virgo.component.LottieIcon
+import com.liomix.virgo.component.PullRefresh
 import com.liomix.virgo.designsystem.Dimens
 import com.liomix.virgo.designsystem.Space
 import com.liomix.virgo.designsystem.VirgoTheme
@@ -49,7 +53,9 @@ import com.liomix.virgo.feature.subscription.component.ImportPop
 import com.liomix.virgo.feature.subscription.component.QRCodeScan
 import com.liomix.virgo.feature.subscription.data.Subscription
 import com.liomix.virgo.layout.BaseScreenLayout
+import com.liomix.virgo.layout.ListSlopKey
 import com.liomix.virgo.layout.LocalScreenChrome
+import com.liomix.virgo.layout.rememberStretchSlop
 import com.liomix.virgo.ui.R
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -125,7 +131,9 @@ fun SubscriptionScreen(
         val dy = current.dy + deltaY
         val center = current.top + current.height / 2f + dy
         val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+            // 尾部那段占位不是卡片，算进来会让换位落点整体偏一格。
             item.key != current.id &&
+                item.key != ListSlopKey &&
                 center >= listTop + item.offset &&
                 center <= listTop + item.offset + item.size
         }?.index
@@ -146,57 +154,73 @@ fun SubscriptionScreen(
             .onGloballyPositioned { pageTop = it.positionInRoot().y },
     ) {
         BaseScreenLayout(modifier = Modifier.fillMaxSize()) {
-            if (state.items.isEmpty()) {
-                EmptyState(
-                    title = "还没有订阅",
-                    hint = "点右下角的加号，从文件、链接或二维码导入",
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = Space.xxxl),
-                )
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .onGloballyPositioned { listTop = it.positionInRoot().y },
-                    // 与 BaseScreenList 同一套间距：左右页面边距，底部让出底栏。
-                    contentPadding = PaddingValues(
-                        start = Dimens.screenPadding,
-                        end = Dimens.screenPadding,
-                        top = Space.sm,
-                        bottom = LocalScreenChrome.current.bottomInset + Space.xxl,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(Space.sm),
+            // 要拿到视口高度才能给短列表补一段可滚的空白（见 rememberStretchSlop）。
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val slop = rememberStretchSlop(listState, maxHeight)
+
+                // 刷新是组件：只包住「用来拉数据的那块内容」，不包 FAB 与顶上的进度线 ——
+                // 按钮不该跟着内容一起被拽长。
+                PullRefresh(
+                    isRefreshing = state.refreshingAll,
+                    onRefresh = actions.refreshAll,
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(state.items, key = { _, item -> item.id }) { index, item ->
-                        val beingDragged = draggedId.value == item.id
-                        ConfigCard(
-                            subscription = item,
-                            // 被拖的那张留空档：高度还在，列表不会跳；内容交给浮层画。
+                    if (state.items.isEmpty()) {
+                        EmptyState(
+                            title = "还没有订阅",
+                            hint = "点右下角的加号，从文件、链接或二维码导入",
                             modifier = Modifier
-                                .animateItem()
-                                .alpha(if (beingDragged) 0f else 1f),
-                            onClick = { editing = item },
-                            refreshing = item.id in state.refreshing,
-                            // 本地文件没有服务端可问，就不给刷新按钮 —— 一个按下去只会
-                            // 弹「没有服务端可更新」的按钮，不如不画。
-                            onRefresh = if (item.source == Subscription.Source.File) {
-                                null
-                            } else {
-                                { actions.refresh(item.id) }
-                            },
-                            onDragStart = { top, height ->
-                                dragState.value = DragState(
-                                    id = item.id,
-                                    index = index,
-                                    top = top,
-                                    height = height,
-                                )
-                            },
-                            onDrag = ::trackDrag,
-                            onDragEnd = { dragState.value = null },
+                                .align(Alignment.Center)
+                                .padding(horizontal = Space.xxxl),
                         )
+                    } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { listTop = it.positionInRoot().y },
+                        // 与 BaseScreenList 同一套间距：左右页面边距，底部让出底栏。
+                        contentPadding = PaddingValues(
+                            start = Dimens.screenPadding,
+                            end = Dimens.screenPadding,
+                            top = Space.sm,
+                            bottom = LocalScreenChrome.current.bottomInset + Space.xxl,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        itemsIndexed(state.items, key = { _, item -> item.id }) { index, item ->
+                            val beingDragged = draggedId.value == item.id
+                            ConfigCard(
+                                subscription = item,
+                                // 被拖的那张留空档：高度还在，列表不会跳；内容交给浮层画。
+                                modifier = Modifier
+                                    .animateItem()
+                                    .alpha(if (beingDragged) 0f else 1f),
+                                onClick = { editing = item },
+                                refreshing = item.id in state.refreshing,
+                                // 本地文件没有服务端可问，就不给刷新按钮 —— 一个按下去只会
+                                // 弹「没有服务端可更新」的按钮，不如不画。
+                                onRefresh = if (item.source == Subscription.Source.File) {
+                                    null
+                                } else {
+                                    { actions.refresh(item.id) }
+                                },
+                                onDragStart = { top, height ->
+                                    dragState.value = DragState(
+                                        id = item.id,
+                                        index = index,
+                                        top = top,
+                                        height = height,
+                                    )
+                                },
+                                onDrag = ::trackDrag,
+                                onDragEnd = { dragState.value = null },
+                            )
+                        }
+                        // 卡少时补一段空白：否则列表滚不动，骨架的拉扯感收不到手势。
+                        if (slop > 0.dp) {
+                            item(key = ListSlopKey) { Spacer(Modifier.height(slop)) }
+                        }
                     }
                 }
             }
@@ -224,6 +248,7 @@ fun SubscriptionScreen(
                         bottom = LocalScreenChrome.current.bottomInset + Space.md,
                     ),
             )
+            }
         }
 
         // 浮层画在骨架之后：它要压住列表里的每一张卡，也包括正被拖着的那张旁边的邻居。

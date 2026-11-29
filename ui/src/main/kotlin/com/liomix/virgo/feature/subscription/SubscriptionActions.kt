@@ -38,6 +38,8 @@ data class SubscriptionActions(
     val save: (id: String, name: String, url: String, userAgent: String?) -> Unit,
     val delete: (id: String) -> Unit,
     val refresh: (id: String) -> Unit,
+    /** 下拉刷新全部：把每一条远程订阅都问一遍。 */
+    val refreshAll: () -> Unit,
 ) {
     companion object {
         /** 什么都没有发生的一份。`@Preview` 与截图用，不进生产路径。 */
@@ -49,6 +51,7 @@ data class SubscriptionActions(
             save = { _, _, _, _ -> },
             delete = {},
             refresh = {},
+            refreshAll = {},
         )
     }
 }
