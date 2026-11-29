@@ -1,6 +1,7 @@
 package com.liomix.virgo.feature.detect
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.view.MotionEvent
 import android.view.View
@@ -14,10 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -43,95 +41,44 @@ import com.liomix.virgo.feature.detect.scripts.pageAdapter
  * 打架（同一屏两套滚动，手指落在哪儿结果不一样），所以让页面把容器真实高度报回来，
  * Compose 照着设 WebView 高度 —— 一页只有一条滚动轴。
  *
+ * ## 视图活得比组合久
+ *
+ * WebView 存在 [DetectCache] 里，离开这一页只摘下不销毁（见 `DetectCache`）。所以这里
+ * 既没有 `remember` 的视图状态，也没有绑在某一帧上的回调 —— 重挂时拿到的是同一个实例，
+ * 高度也已经在缓存里，不会先闪一块占位。
+ *
  * @param dark 当前是否深色主题；变了就重新注入，让那张表跟着换配色
  */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun IpTableWebView(
-    holder: WebViewHolder,
     dark: Boolean,
     modifier: Modifier = Modifier,
-    onPageLoaded: () -> Unit = {},
 ) {
-    var contentHeightPx by remember { mutableStateOf(0) }
     val script = remember(dark) { pageAdapter(dark = dark) }
-
-    // 量到真实高度之前先占一块地方：高度为 0 时 WebView 宽度也是 0，容器量不出东西，
-    // 会永远停在「还没量到」。
-    val measuredHeight = with(LocalDensity.current) { contentHeightPx.toDp() }
+    val height = with(LocalDensity.current) { DetectCache.heightPx.toDp() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (measuredHeight > 0.dp) measuredHeight else PlaceholderHeight),
+            .height(if (height > 0.dp) height else PlaceholderHeight),
     ) {
         AndroidView(
             modifier = Modifier.fillMaxWidth(),
-            factory = { context ->
-                CardWebView(context).apply {
-                    setBackgroundColor(AndroidColor.TRANSPARENT)
-                    overScrollMode = View.OVER_SCROLL_NEVER
-                    // 这张表只是「内容」，不是可聚焦的控件：拿到焦点的 WebView 会让外层
-                    // 把它整个滚进可视区，标题就这样被顶出屏幕（实测过）。
-                    isFocusable = false
-                    isFocusableInTouchMode = false
-                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    isVerticalScrollBarEnabled = false
-                    isHorizontalScrollBarEnabled = false
-
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        // 按「设备宽度的 CSS 像素」渲染，而不是桌面视口缩小：
-                        // 后者会让整张表变成缩略图，字号也跟着糊。
-                        loadWithOverviewMode = false
-                        useWideViewPort = false
-                        setSupportZoom(false)
-                        builtInZoomControls = false
-                        displayZoomControls = false
-                    }
-
-                    // 桥只回传一个高度；不暴露任何其它能力。
-                    val host = this
-                    addJavascriptInterface(
-                        HeightBridge { px -> host.post { contentHeightPx = px } },
-                        BridgeName,
-                    )
-
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView, url: String) {
-                            // 页面换了一次，适配脚本得重新装一遍（样式与观察者都在页面里）。
-                            view.evaluateJavascript(holder.script, null)
-                            // 下拉刷新的「刷完了」以这里为准：页面换完了，剩下的填充是它自己的事。
-                            onPageLoaded()
-                        }
-
-                        // 首次加载之后的一切导航都吃掉：卡片里的链接不该把这一页变成浏览器。
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView,
-                            request: WebResourceRequest,
-                        ): Boolean = true
-                    }
-
-                    loadUrl(PageUrl)
-                    holder.webView = this
-                }
-            },
+            factory = { context -> DetectCache.webView ?: createTableWebView(context) },
             update = { view ->
-                holder.script = script
+                DetectCache.script = script
                 // 主题变了要重新跑一遍（深色类得跟着换）；同一份脚本不重复执行。
-                if (holder.applied != script) {
-                    holder.applied = script
+                if (DetectCache.applied != script) {
+                    DetectCache.applied = script
                     view.evaluateJavascript(script, null)
                 }
             },
-            onRelease = { view ->
-                if (holder.webView === view) holder.webView = null
-                view.destroy()
-            },
+            // 没有 onRelease：这里**不**碰视图的父子关系、也不销毁它。
+            // 摘和挂都是 Compose 的活；手动 `removeView` 过，结果是切走再切回时视图没进树，
+            // 页面一片空白（无障碍树里连 WebView 节点都没有，而日志里一条新请求也没有）。
         )
 
-        if (measuredHeight == 0.dp) {
+        if (height == 0.dp) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.Center),
                 strokeWidth = 2.dp,
@@ -140,20 +87,52 @@ internal fun IpTableWebView(
     }
 }
 
-/**
- * 这一页对 WebView 的全部外部需求：刷新它、把最新的适配脚本递进去。
- *
- * 用普通对象而不是 Compose 状态：里面装的是「视图引用」和「已经执行过哪份脚本」，
- * 不是界面的值，进状态只会在组合期多一次非法写入的告警。
- */
-internal class WebViewHolder {
-    var webView: WebView? = null
+@SuppressLint("SetJavaScriptEnabled")
+private fun createTableWebView(context: Context): WebView = CardWebView(context).apply {
+    setBackgroundColor(AndroidColor.TRANSPARENT)
+    overScrollMode = View.OVER_SCROLL_NEVER
+    // 这张表只是「内容」，不是可聚焦的控件：拿到焦点的 WebView 会让外层
+    // 把它整个滚进可视区，标题就这样被顶出屏幕（实测过）。
+    isFocusable = false
+    isFocusableInTouchMode = false
+    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+    isVerticalScrollBarEnabled = false
+    isHorizontalScrollBarEnabled = false
 
-    /** 当前主题下的适配脚本（随深浅色变化）。 */
-    var script: String = ""
+    settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        // 按「设备宽度的 CSS 像素」渲染，而不是桌面视口缩小：
+        // 后者会让整张表变成缩略图，字号也跟着糊。
+        loadWithOverviewMode = false
+        useWideViewPort = false
+        setSupportZoom(false)
+        builtInZoomControls = false
+        displayZoomControls = false
+    }
 
-    /** 已经注入过的那一份；同一份不重复执行。 */
-    var applied: String = ""
+    // 桥只回传一个高度；不暴露任何其它能力。写的是缓存里的高度而不是某一帧的状态 ——
+    // 这个视图可能比当前这帧组合活得久。
+    val host = this
+    addJavascriptInterface(
+        HeightBridge { px -> host.post { DetectCache.heightPx = px } },
+        BridgeName,
+    )
+
+    webViewClient = object : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String) {
+            // 页面换了一次，适配脚本得重新装一遍（样式与观察者都在页面里）。
+            view.evaluateJavascript(DetectCache.script, null)
+            // 下拉刷新的「刷完了」以这里为准：页面换完了，剩下的填充是它自己的事。
+            DetectCache.markLoaded()
+        }
+
+        // 首次加载之后的一切导航都吃掉：卡片里的链接不该把这一页变成浏览器。
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+    }
+
+    DetectCache.webView = this
+    loadUrl(PageUrl)
 }
 
 /**
@@ -163,7 +142,7 @@ internal class WebViewHolder {
  * 外层是 LazyColumn，一响应就把页面标题顶出屏幕 —— 打开这一页看到的是表的中间。
  * 这里把那个请求直接吃掉，滚动只由手指发起。
  */
-private class CardWebView(context: android.content.Context) : WebView(context) {
+private class CardWebView(context: Context) : WebView(context) {
 
     override fun requestRectangleOnScreen(rect: android.graphics.Rect?, immediate: Boolean): Boolean = false
 
