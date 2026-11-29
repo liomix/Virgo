@@ -1,4 +1,4 @@
-package com.liomix.virgo
+package com.liomix.virgo.ui
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,11 +8,13 @@ import com.liomix.virgo.designsystem.VirgoTheme
 import com.liomix.virgo.shell.AppShell
 
 /**
- * 单 Activity 宿主。整个应用只有这一个 Activity，页面由 Navigation 3 管理。
+ * 新 UI 的宿主 Activity。
  *
- * 现阶段不接服务层：所有页面数据都是本地状态，用于验证设计与骨架。
+ * 单独成一个入口，是为了让新旧界面在同一个 APK 里并存：
+ * 老界面继续走 `com.liomix.virgo.MainActivity`，新界面从这里进；
+ * 等新 UI 接完服务层再切主入口、删掉旧实现。
  */
-class MainActivity : ComponentActivity() {
+class VirgoUiActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

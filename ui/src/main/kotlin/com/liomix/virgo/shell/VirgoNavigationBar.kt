@@ -20,12 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.navigation3.runtime.NavKey
 import com.liomix.virgo.designsystem.Space
 
-/** 底部导航的一项。key 即 Nav3 的路由对象。 */
+/** 底部导航的一项。 */
 data class VirgoNavItem(
-    val key: NavKey,
+    val route: String,
     val icon: ImageVector,
     val label: String,
 )
@@ -39,8 +38,8 @@ data class VirgoNavItem(
 @Composable
 fun VirgoNavigationBar(
     items: List<VirgoNavItem>,
-    selectedKey: NavKey,
-    onSelect: (NavKey) -> Unit,
+    selectedRoute: String?,
+    onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -56,13 +55,13 @@ fun VirgoNavigationBar(
             horizontalArrangement = Arrangement.spacedBy(Space.xxs),
         ) {
             items.forEach { item ->
-                val selected = item.key == selectedKey
+                val selected = item.route == selectedRoute
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(CircleShape)
-                        .clickable { onSelect(item.key) }
+                        .clickable { onSelect(item.route) }
                         .padding(vertical = Space.sm),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
