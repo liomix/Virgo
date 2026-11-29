@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.airbnb.lottie.compose.LottieConstants
 import com.liomix.virgo.designsystem.Space
 import com.liomix.virgo.ui.R
 
@@ -46,6 +47,8 @@ fun EmptyState(
             rawRes = R.raw.empty_state,
             size = EmptyStateDefaults.IllustrationSize,
             themed = false,
+            // 插画是「会呼吸的一张图」，与图标不同，它该一直动。
+            iterations = LottieConstants.IterateForever,
             contentDescription = null,
         )
         Spacer(Modifier.height(Space.lg))

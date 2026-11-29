@@ -17,39 +17,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.designsystem.Motion
 import com.liomix.virgo.designsystem.Space
 
 /**
- * 弹层底座：遮罩 + 一块真毛玻璃面板，内容由调用方填。
+ * 弹层底座：遮罩 + 一块玻璃面板，内容由调用方填。
  *
- * ## 「真」毛玻璃
+ * ## 为什么是「假」毛玻璃
  *
- * 与 [ToastHost] 的假毛玻璃不同，这里做的是真的：面板自己不糊，而是把**背后的画面**
- * 取来模糊后画进面板形状里（[backdropBlur]，即 CSS 的 `backdrop-filter`）。
- * 弹层会停留，用户会透过它看见背后的页面 —— 那一层朦胧是它存在的理由，值得多付一次离屏。
+ * 真毛玻璃要把背后的画面录下来再糊进面板形状里（`backdrop-filter`），代价是每帧一次离屏，
+ * 而且要求宿主已经把背景录进 [BackdropState] —— 换个页面、换个层级就取不到，退化成半透明。
  *
- * 代价是它必须知道自己在屏幕上的位置：[BackdropState] 里录的是整屏画面，
- * 要靠 `positionInRoot` 才能对齐出「我背后那一块」。所以面板挂了一次全局定位。
+ * 弹层前面还压着一层遮罩：背后的画面已经被压暗过一次，再糊一遍几乎看不出来。
+ * 与其为一个看不到的差别付出这份代价与依赖，不如就用「半透明填充 + 发丝边 + 投影」——
+ * 与 [ToastHost] 同一套，也和卡片、底栏读起来是同一种材料。
  *
- * ## 宿主需要做什么
- *
- * 模糊的素材由外壳录好（`Modifier.captureBackdrop`），并通过 [LocalBackdropState] 下发。
- * 顶级页面已经录了；如果弹层要开在二级页之上，那个二级页得自己再录一份，
- * 否则背后取到的是顶级页的画面。取不到时不会画错东西 —— `backdropBlur` 会整体跳过，
- * 退化成普通半透明。
+ * 于是它到哪里都能用：顶级页面、二级页、甚至别的窗口式容器里，不依赖任何宿主。
  *
  * ## 用法
  *
@@ -73,10 +61,7 @@ fun BasePop(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val backdrop = LocalBackdropState.current
     val shape = MaterialTheme.shapes.extraLarge
-    // 自己在根坐标系里的位置：整屏画面录在 BackdropState 里，要靠它对齐出背后那一块。
-    var positionInRoot by remember { mutableStateOf(Offset.Zero) }
 
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -105,16 +90,9 @@ fun BasePop(
         ) {
             Column(
                 modifier = Modifier
-                    .onGloballyPositioned { positionInRoot = it.positionInRoot() }
-                    // 投影在外、模糊居中、填充在内：影子是「浮起来」，模糊是「透过去」。
+                    // 投影在外、填充在内：影子表达「浮起来」，玻璃表达「透」。
                     .shadow(elevation = PopDefaults.ShadowElevation, shape = shape, clip = false)
-                    .backdropBlur(
-                        state = backdrop,
-                        shape = shape,
-                        offset = { positionInRoot },
-                        blurRadius = PopDefaults.BlurRadius,
-                    )
-                    .glass(GlassStyle.frosted(fillAlpha = PopDefaults.FillAlpha), shape)
+                    .glass(GlassStyle.raised(), shape)
                     .widthIn(max = PopDefaults.MaxWidth)
                     // 吃掉落在面板上的点击，否则它会穿透到下面的遮罩，点哪里都关掉了。
                     .pointerInput(Unit) { detectTapGestures { } }
@@ -130,15 +108,6 @@ fun BasePop(
 
 /** [BasePop] 的默认规格。 */
 object PopDefaults {
-    /** 模糊半径：与底栏同一个量级，两者看起来才像同一种玻璃。 */
-    val BlurRadius = 16.dp
-
-    /**
-     * 面板填充的浓度。比底栏实一些：弹层里有文字，背后的画面要能透过但读不清，
-     * 否则一整页的字会从面板底下穿上来，抢掉面板里的内容。
-     */
-    const val FillAlpha = 0.78f
-
     /** 遮罩浓度：够把后面压下去，又不至于把页面变成一块黑。 */
     const val ScrimAlpha = 0.32f
 

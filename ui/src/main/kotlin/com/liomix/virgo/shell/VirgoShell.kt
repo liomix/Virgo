@@ -9,11 +9,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.liomix.virgo.component.LocalToast
+import com.liomix.virgo.component.ToastHost
+import com.liomix.virgo.component.rememberToastState
 import com.liomix.virgo.designsystem.Motion
 import com.liomix.virgo.feature.settings.theme.ThemeScreen
 import com.liomix.virgo.navigation.SecondaryPage
@@ -39,21 +43,28 @@ import com.liomix.virgo.navigation.TopLevelPager
 fun VirgoShell() {
     // null = 停在顶级页面。二级页只有一个字段，没有栈，返回就是关掉。
     var page by rememberSaveable { mutableStateOf<SecondaryPage?>(null) }
+    val toast = rememberToastState()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        TopLevelPager(onOpenSecondary = { page = it })
+    CompositionLocalProvider(LocalToast provides toast) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            TopLevelPager(onOpenSecondary = { page = it })
 
-        AnimatedContent(
-            targetState = page,
-            modifier = Modifier.fillMaxSize(),
-            // 淡入淡出而不是推挤：两者是上下层关系，不是并列关系，横移会暗示「可以滑回去」。
-            transitionSpec = {
-                fadeIn(tween(Motion.Medium, easing = Motion.Standard)) togetherWith
-                    fadeOut(tween(Motion.Fast))
-            },
-            label = "secondaryPage",
-        ) { current ->
-            if (current != null) SecondaryPageContent(current, onClose = { page = null })
+            AnimatedContent(
+                targetState = page,
+                modifier = Modifier.fillMaxSize(),
+                // 淡入淡出而不是推挤：两者是上下层关系，不是并列关系，横移会暗示「可以滑回去」。
+                transitionSpec = {
+                    fadeIn(tween(Motion.Medium, easing = Motion.Standard)) togetherWith
+                        fadeOut(tween(Motion.Fast))
+                },
+                label = "secondaryPage",
+            ) { current ->
+                if (current != null) SecondaryPageContent(current, onClose = { page = null })
+            }
+
+            // 轻提示画在最后：它要压在所有页面与二级页之上。它自己不接点击，
+            // 所以不会挡住下面的操作。
+            ToastHost(state = toast)
         }
     }
 

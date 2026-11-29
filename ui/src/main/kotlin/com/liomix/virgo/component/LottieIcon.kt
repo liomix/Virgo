@@ -14,12 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -33,7 +35,6 @@ import com.airbnb.lottie.compose.LottieDynamicProperty
 import com.airbnb.lottie.compose.animateLottieCompositionAsState
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.airbnb.lottie.model.KeyPath
-import com.liomix.virgo.designsystem.Dimens
 
 /**
  * 动画图标：把一份 lottie json 播放成「图标」。
@@ -68,7 +69,7 @@ import com.liomix.virgo.designsystem.Dimens
  *
  * @param rawRes 动画资源。
  * @param modifier 外部修饰符；尺寸类修饰符写在 [size] 之前即可覆盖默认大小。
- * @param size 动画边长，默认 20dp（与图标同档）。画布非正方形的动画按
+ * @param size 动画边长，默认 24dp。画布非正方形的动画按
  *   `ContentScale.Fit` 居中缩放，不会被拉变形。
  * @param tint 统一染色；`null` 表示不染。
  * @param themed 是否由主题接管颜色。`false` 时忽略 [tint]，保留 json 原色 ——
@@ -78,12 +79,17 @@ import com.liomix.virgo.designsystem.Dimens
  * @param tints 按图层分组染色（每个分组一个颜色），优先于 [tint] / [tintLayers]。
  *   用于真正的多色素材：例如「绿圆 + 白字」需要两种颜色同时存在。
  * @param speed 播放倍速，`0.5f` 让细节更清楚，`2f` 让慢动画不显得拖沓。
- * @param iterations 播放次数；默认无限循环。只播一次的图标传 `1`。
+ * @param iterations 播放次数。默认只播一次：这个组件的绝大多数用处是**图标**，
+ *   而图标是符号不是演出，一直循环会把注意力从它所在的内容上拽走。
+ *   需要常驻动效的插画（空状态、加载中）显式传 [LottieConstants.IterateForever]。
  * @param idleProgress 不播放时停在哪一帧（0 = 首帧，1 = 末帧）。`null` 表示保持当前进度。
  *   有些素材的首帧是"缩小状态"（入场动画从 8% 缩放起），静止在首帧会看起来比同类图标小一圈，
  *   这种素材应传 `1f` 让它静止在末帧。
  * @param playing 是否正在播放。传 `false` 停在当前帧 —— 想回到首帧就换个 `key` 重建
  *   （「刷新中播放、刷新完回到静止图标」就是这种用法）。
+ * @param zoom 画布留白补偿。素材的画布常常比图形大一圈（`add.json` 是 36×36 的画布，
+ *   图形只占中间约 16.7），按原样填进 [size] 就会显得小了一号。传 36/16.7 把那圈空白
+ *   放大出去，图形才真的占满 [size]；溢出画布的部分会被裁掉 —— 那里本来就是空的。
  * @param contentDescription 无障碍描述。默认 `null` = 纯装饰不朗读；
  *   全屏加载页建议传「加载中」，列表里的小动画保持 `null`，避免读屏反复播报。
  */
@@ -97,9 +103,10 @@ fun LottieIcon(
     tintLayers: List<String>? = null,
     tints: List<LottieTint>? = null,
     speed: Float = LottieIconDefaults.Speed,
-    iterations: Int = LottieConstants.IterateForever,
+    iterations: Int = 1,
     playing: Boolean = true,
     idleProgress: Float? = null,
+    zoom: Float = 1f,
     contentDescription: String? = null,
 ) {
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(rawRes))
@@ -145,6 +152,12 @@ fun LottieIcon(
         },
         modifier = modifier
             .size(size)
+            // 放大只影响绘制、不影响布局：图标仍占 size 那么大，只是画得更满。
+            .graphicsLayer {
+                scaleX = zoom
+                scaleY = zoom
+                clip = zoom > 1f
+            }
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
                 // 参数与 SemanticsPropertyReceiver 同名，必须显式落到 receiver 上。
@@ -215,8 +228,8 @@ data class LottieTint(
 
 /** [LottieIcon] 的默认值。 */
 object LottieIconDefaults {
-    /** 默认边长：与 `Icons` 的图标同档 —— 动画图标首先是「图标」。 */
-    val Size: Dp = Dimens.iconSize
+    /** 默认边长：24dp，比 `Icons` 的默认档大一号 —— 动画图标自身的留白会吃掉一圈。 */
+    val Size: Dp = 24.dp
 
     /** 默认倍速，保持 json 作者设定的节奏。 */
     const val Speed: Float = 1f

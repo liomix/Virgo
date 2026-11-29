@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.airbnb.lottie.compose.LottieConstants
 import com.liomix.virgo.ui.R
 import kotlinx.coroutines.delay
 
@@ -60,6 +61,8 @@ fun Loading(
                 size = LoadingDefaults.Size,
                 // 素材是纯白的：按主题色染一遍，深浅两套主题里都看得见。
                 tint = MaterialTheme.colorScheme.primary,
+                // 转圈要一直转：它是「还没结束」的唯一表达。
+                iterations = LottieConstants.IterateForever,
                 contentDescription = LoadingDefaults.Description,
             )
         } else {

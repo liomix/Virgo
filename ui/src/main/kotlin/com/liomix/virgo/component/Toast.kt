@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -68,6 +69,21 @@ class ToastState {
 
 @Composable
 fun rememberToastState(): ToastState = remember { ToastState() }
+
+/**
+ * 轻提示的宿主，由外壳下发。
+ *
+ * 页面只需要「说」，不需要知道提示出现在哪儿 —— 位置是外壳的事（它才知道底栏有多高）。
+ * 默认 `null`：预览、测试里没人装宿主，页面照样能组合。
+ */
+val LocalToast = staticCompositionLocalOf<ToastState?> { null }
+
+/** 取一个「说一句」的动作。宿主没装时什么也不做，不会崩。 */
+@Composable
+fun rememberToast(): (String) -> Unit {
+    val state = LocalToast.current
+    return remember(state) { { message -> state?.show(message) } }
+}
 
 /**
  * 轻提示的宿主：放在界面最外层，平时什么都不画。
