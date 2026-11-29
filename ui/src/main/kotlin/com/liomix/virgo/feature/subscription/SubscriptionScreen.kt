@@ -1,7 +1,5 @@
 package com.liomix.virgo.feature.subscription
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,13 +16,12 @@ fun SubscriptionScreen(
     onAddSubscription: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BaseScreenList(title = "订阅", subtitle = "订阅链接与自动更新", modifier = modifier) {
+    BaseScreenList(modifier = modifier) {
         if (state.subscriptions.isEmpty()) {
             item {
                 EmptyState(
                     title = "还没有订阅",
                     hint = "导入订阅链接后，可以在这里更新与管理",
-                    icon = Icons.Default.List,
                     action = {
                         Button(onClick = onAddSubscription, shape = MaterialTheme.shapes.small) {
                             Text("添加订阅")

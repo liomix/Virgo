@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.lerp as colorLerp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -25,9 +24,11 @@ import androidx.compose.ui.unit.dp
  * 也正因为不模糊，它便宜：一次半透明填充加一次描边，没有离屏、没有 `RenderEffect`。
  * 绝大多数「浮在页面上」的场合要的就是这个 —— 糊一块纯色和原样画它是同一张图。
  *
+ * 真模糊只有一处：[GlassStyle.frosted] 配 `Modifier.backdropBlur`（悬浮底栏）。
+ *
  * ## 三种厚度
  *
- * - [GlassStyle.raised]：浮在页面上的控件（胶囊、浮起的小卡）。最实的一层。
+ * - [GlassStyle.raised]：浮在页面上的控件（浮起的小卡）。最实的一层。
  * - [GlassStyle.inset]：压在另一层玻璃上的小件。比它下面那层更透，才读成「凹槽」。
  * - [GlassStyle.panel]：大面积容器（底部弹窗、抽屉）。只有底色、**没有边** ——
  *   它的边界由位置、圆角和遮罩交代，再描一圈会变成一张卡片。
@@ -43,7 +44,7 @@ data class GlassStyle(
     val edge: Color?,
 ) {
     companion object {
-        /** 控件层：浮在页面上的胶囊、小卡。 */
+        /** 控件层：浮在页面上的小卡。 */
         @Composable
         fun raised(): GlassStyle = GlassStyle(
             fill = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = RaisedAlpha),
@@ -65,67 +66,25 @@ data class GlassStyle(
         )
 
         /**
-         * 真模糊玻璃的填充：`surface` 50% + 白边 30%。
+         * 真模糊玻璃的填充：比页面底色深一档的板 + 白边。
          *
-         * 对应 CSS 的 `rgba(255,255,255,.5)` 与 `1px solid rgba(255,255,255,.3)`。
          * **只在底层真的做了模糊时用它**：没有模糊还这么透，背后就是一团没处理的色块，
          * 看起来像蒙了层雾而不是玻璃。
+         *
+         * 填充取 `surfaceContainerHighest` 而不是 `surface`：`surface` 就是页面底色，
+         * 半透明的页面底色盖在页面上还是页面底色 —— 这条胶囊自己一点颜色都没有，
+         * 看上去只剩「背后那层模糊」。于是拖动别处的滑块（比如卡片浓度）改变了背后的内容，
+         * 用户会以为底栏的透明度也跟着变了。给它自己的一档色，两个滑块才互不干扰。
+         *
+         * @param fillAlpha 这一层有多实：用户可调（设置 → 主题 → 透明度），越低透出的
+         *   模糊画面越多。默认值就是原来写死的 50%。
          */
         @Composable
-        fun frosted(): GlassStyle = GlassStyle(
-            fill = MaterialTheme.colorScheme.surface.copy(alpha = FrostedFillAlpha),
+        fun frosted(fillAlpha: Float = FrostedFillAlpha): GlassStyle = GlassStyle(
+            fill = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = fillAlpha),
             edge = Color.White.copy(alpha = FrostedEdgeAlpha),
         )
-
-        /**
-         * 压在**图片**上：半透明白底 + 白描边。
-         *
-         * 与 [raised] 不是同一族的浓度差：底是白 62% —— 14% 压在亮封面上读不出「有一个控件」，
-         * 28% 在雪景、天空上仍会发虚；边是白 14%，玻璃感全靠这一圈交代。
-         * 与 [overPage] 是**同一条线的两端**，中间过程用 [lerpTo] 按滚动进度插值。
-         */
-        @Composable
-        fun overImage(): GlassStyle = GlassStyle(
-            fill = Color.White.copy(alpha = OverImageFillAlpha),
-            edge = Color.White.copy(alpha = OverImageEdgeAlpha),
-        )
-
-        /**
-         * 压在**页面底色**上：容器色底 + 中性描边。
-         *
-         * 这一端是**不透明**的，和 [raised] 有意不同：顶栏压到头图上之后，它要彻底盖住
-         * 底下那张图 —— 一条读了半屏的头图从搜索框里透出来，就没有「栏」可言了。
-         */
-        @Composable
-        fun overPage(): GlassStyle = GlassStyle(
-            fill = MaterialTheme.colorScheme.surfaceContainerHigh,
-            edge = MaterialTheme.colorScheme.outlineVariant,
-        )
     }
-}
-
-/**
- * 从这一端过渡到 [target]，进度 [fraction]（0 = 完全是自己，1 = 完全是 [target]）。
- *
- * 给「同一个控件的两种处境」用：顶栏浮在头图上时是 [GlassStyle.overImage]，
- * 上滑贴到页面底色时是 [GlassStyle.overPage]，中间按滚动进度线性过渡 ——
- * 两条材质是同一条线的两端，不是到某一帧硬切。
- *
- * 边可以只有一端有：缺的那端按「透明」参与插值（`Modifier.border` 用透明色画不出东西，
- * 与 `null` 等价）；两端都没有边时结果也没有 —— 保留 `null` 这个语义，别让面板层
- * 无端长出一条看不见但会参与比较的边。
- */
-fun GlassStyle.lerpTo(target: GlassStyle, fraction: Float): GlassStyle {
-    val t = fraction.coerceIn(0f, 1f)
-    val fromEdge = edge
-    val toEdge = target.edge
-    return GlassStyle(
-        fill = colorLerp(fill, target.fill, t),
-        edge = when {
-            fromEdge == null && toEdge == null -> null
-            else -> colorLerp(fromEdge ?: Color.Transparent, toEdge ?: Color.Transparent, t)
-        },
-    )
 }
 
 /**
@@ -160,6 +119,4 @@ private const val PanelAlpha = 0.94f
 private const val EdgeAlpha = 0.12f
 private const val FrostedFillAlpha = 0.5f
 private const val FrostedEdgeAlpha = 0.3f
-private const val OverImageFillAlpha = 0.62f
-private const val OverImageEdgeAlpha = 0.14f
 private val GlassStrokeWidth = 1.dp

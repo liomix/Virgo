@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,11 +31,7 @@ fun HomeScreen(
     onToggleRunning: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BaseScreenList(
-        title = "首页",
-        subtitle = "代理未接入，数据为占位",
-        modifier = modifier,
-    ) {
+    BaseScreenList(modifier = modifier) {
         item {
             Card {
                 Text(
@@ -86,7 +80,6 @@ fun HomeScreen(
             EmptyState(
                 title = "还没有转发记录",
                 hint = "启动代理后，这里会显示实时流量",
-                icon = Icons.Default.Info,
             )
         }
     }

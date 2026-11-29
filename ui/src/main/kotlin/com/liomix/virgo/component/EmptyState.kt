@@ -1,35 +1,37 @@
 package com.liomix.virgo.component
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.designsystem.Space
+import com.liomix.virgo.ui.R
 
 /**
- * 空状态：图标 + 标题 + 提示 + 可选操作。
- * 列表为空、未选配置、未连接设备都复用它，不要每个页面各写一套。
+ * 空状态：动画插画 + 标题 + 提示 + 可选操作。
+ *
+ * 插画用 lottie 而不是矢量图标：空状态是用户**停留**的页面（列表还没数据、配置还没导入），
+ * 一张会呼吸的图能把这半秒的等待变得可接受；换成静态图标，留白就只是留白。
+ *
+ * 素材自带配色（13 种填充色），所以 `themed = false` 保留原色 —— 一旦染色，
+ * 深浅两种主题里都会糊成一块单色块，插画的意义就没了。
+ *
+ * @param title 一句话说明「现在没有东西」，不要写「暂无数据」
+ * @param hint 补充「怎么才会有」，可为空
+ * @param action 可选操作按钮（导入配置、开始检测）
  */
 @Composable
 fun EmptyState(
     title: String,
-    icon: ImageVector,
     modifier: Modifier = Modifier,
     hint: String? = null,
     action: (@Composable () -> Unit)? = null,
@@ -39,22 +41,13 @@ fun EmptyState(
             .fillMaxWidth()
             .padding(horizontal = Space.xxl, vertical = Space.xxxl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp),
-            )
-        }
+        LottieIcon(
+            rawRes = R.raw.empty_state,
+            size = EmptyStateDefaults.IllustrationSize,
+            themed = false,
+            contentDescription = null,
+        )
         Spacer(Modifier.height(Space.lg))
         Text(
             text = title,
@@ -76,4 +69,10 @@ fun EmptyState(
             action()
         }
     }
+}
+
+/** [EmptyState] 的默认规格。 */
+object EmptyStateDefaults {
+    /** 插画边长：小到不喧宾夺主，大到能撑住一整屏的空白。 */
+    val IllustrationSize: Dp = 132.dp
 }

@@ -19,6 +19,7 @@ import com.liomix.virgo.component.TabBar
 import com.liomix.virgo.component.TabBarDefaults
 import com.liomix.virgo.component.TabBarItem
 import com.liomix.virgo.component.backdropBlur
+import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.Space
 
 /**
@@ -32,7 +33,8 @@ import com.liomix.virgo.designsystem.Space
  *
  * - **内容必须从胶囊下面穿过**（`BaseScreenLayout` 不再在底部扣高度），否则背后是纯色底，
  *   模糊了也看不出区别；
- * - 模糊层画完后，胶囊再叠一层 50% 的 `surface` 填充与白色发丝边（见 [GlassStyle.frosted]）。
+ * - 模糊层画完后，胶囊再叠一层半透明的 `surface` 填充与白色发丝边（见 [GlassStyle.frosted]）；
+ *   那层填充有多实就是「导航栏透明度」，由 `LocalAppearance` 下发。
  *
  * Android 12 以下没有 `RenderEffect`，[backdropBlur] 会整体跳过，退化成普通半透明 ——
  * 而不是画一块没糊的复制品。
@@ -59,7 +61,7 @@ fun NavigationBar(
         items = items,
         selectedIndex = selectedIndex,
         onSelect = onSelect,
-        glassStyle = GlassStyle.frosted(),
+        glassStyle = GlassStyle.frosted(fillAlpha = LocalAppearance.current.appearance.barAlpha),
         modifier = modifier
             .onGloballyPositioned { positionInRoot = it.positionInRoot() }
             // 投影在外、模糊居中、填充在内：影子是「浮起来」，模糊是「透过去」，

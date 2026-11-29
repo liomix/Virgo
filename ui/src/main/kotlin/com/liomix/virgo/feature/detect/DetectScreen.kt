@@ -1,7 +1,5 @@
 package com.liomix.virgo.feature.detect
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,13 +16,12 @@ fun DetectScreen(
     onRunCheck: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BaseScreenList(title = "检测", subtitle = "出口连通性与延迟", modifier = modifier) {
+    BaseScreenList(modifier = modifier) {
         if (state.results.isEmpty()) {
             item {
                 EmptyState(
                     title = "还没有检测记录",
                     hint = "跑一次检测后，结果会按时间列在这里",
-                    icon = Icons.Default.Refresh,
                     action = {
                         Button(onClick = onRunCheck, shape = MaterialTheme.shapes.small) {
                             Text("开始检测")

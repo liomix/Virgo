@@ -42,12 +42,13 @@ import kotlinx.coroutines.launch
  * Pager 直接把这个语义画出来：手指拖到一半就停在两页之间，相邻页始终在场。
  * 底栏点击只是换一种驱动方式 —— 它是 `animateScrollToPage`，不是压栈。
  *
- * 二级页面（设置里的子页、详情页）真正出现时，再在 Pager 外面套一层 NavHost，
- * 把这里的 Pager 当作一个目的地。现在套就是空壳。
+ * 二级页面不在这里：它们要盖住底栏，只能由外层 [com.liomix.virgo.shell.VirgoShell]
+ * 叠在 Pager 之上。Pager 只负责上报「某页要开一个二级页」（[onOpenSecondary]）——
+ * 它认得的是清单里的名字，不是那个页面本身。
  *
  * ## 单一真源
  *
- * 页序、底栏顺序、选中项全部来自 [TopLevelDestination] 的枚举顺序，
+ * 页序、底栏顺序、选中项全部来自 [TopLevelTab] 的枚举顺序，
  * 不存在"路由表改了但底栏没改"的可能。
  *
  * ## 返回键
@@ -55,9 +56,9 @@ import kotlinx.coroutines.launch
  * 不在首页时，返回先回首页；在首页才交给系统退出应用 —— 这是 tab 类应用的通行约定。
  */
 @Composable
-fun TopLevelPager() {
-    val destinations = TopLevelDestination.entries
-    val startIndex = TopLevelDestination.Start.ordinal
+fun TopLevelPager(onOpenSecondary: (SecondaryPage) -> Unit) {
+    val destinations = TopLevelTab.entries
+    val startIndex = TopLevelTab.Start.ordinal
     val pagerState = rememberPagerState(initialPage = startIndex) { destinations.size }
     val scope = rememberCoroutineScope()
 
@@ -84,16 +85,16 @@ fun TopLevelPager() {
                 beyondViewportPageCount = 1,
             ) { page ->
                 when (destinations[page]) {
-                    TopLevelDestination.Detect -> DetectRoute()
-                    TopLevelDestination.Subscription -> SubscriptionRoute()
-                    TopLevelDestination.Home -> HomeRoute()
-                    TopLevelDestination.Proxy -> ProxyRoute()
-                    TopLevelDestination.Settings -> SettingsRoute()
+                    TopLevelTab.Detect -> DetectRoute()
+                    TopLevelTab.Subscription -> SubscriptionRoute()
+                    TopLevelTab.Home -> HomeRoute()
+                    TopLevelTab.Proxy -> ProxyRoute()
+                    TopLevelTab.Settings -> SettingsRoute(onOpenSecondary = onOpenSecondary)
                 }
             }
 
             NavigationBar(
-                items = remember { TopLevelDestination.tabBarItems() },
+                items = remember { TopLevelTab.tabBarItems() },
                 selectedIndex = pagerState.currentPage,
                 onSelect = { index ->
                     scope.launch { pagerState.animateScrollToPage(index) }
