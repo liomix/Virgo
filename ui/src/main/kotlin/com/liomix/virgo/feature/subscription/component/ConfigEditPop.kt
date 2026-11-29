@@ -25,7 +25,7 @@ import com.liomix.virgo.component.Button
 import com.liomix.virgo.component.ButtonStyle
 import com.liomix.virgo.component.InputBox
 import com.liomix.virgo.designsystem.Space
-import com.liomix.virgo.feature.subscription.data.Subscription
+import com.liomix.virgo.data.model.Subscription
 
 /**
  * 编辑一条订阅的底部面板：点卡片打开。

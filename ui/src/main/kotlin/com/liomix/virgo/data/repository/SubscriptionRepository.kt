@@ -1,9 +1,12 @@
-package com.liomix.virgo.feature.subscription.data
+package com.liomix.virgo.data.repository
 
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.data.model.Traffic
+import com.liomix.virgo.data.storage.SubscriptionStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,12 +19,19 @@ import java.net.URL
 import java.util.UUID
 
 /**
- * 订阅页的服务层：一份有序列表 + 三个导入入口 + 一次「去问服务端要用量」。
+ * 订阅数据的服务层：一份有序列表 + 三个导入入口 + 一次「去问服务端要用量」。
+ *
+ * ## 为什么它是单例
+ *
+ * 订阅列表不是「订阅页的数据」，是**整个应用的**数据：以后的代理页要读当前订阅、
+ * 流量详情要读用量。如果每个 ViewModel 各 new 一个，就会有两份独立的 `_items`——
+ * 各自从磁盘加载一份快照、各自落盘，订阅页改的名字在代理页看不到，谁最后写盘谁赢。
+ *
+ * 单例之后 [items] 是进程内唯一的一份，谁读都是同一个快照。
  *
  * ## 为什么它不在 ViewModel 里
  *
  * ViewModel 会跟着配置变化、页面进出被重建，而这份列表要活得更久、还要落盘。
- * 分开之后，ViewModel 只做「把界面上的动作翻译成对这里的调用」，换一套界面它也不用改。
  *
  * 状态用 [StateFlow] 暴露**不可变列表**：界面拿到的永远是一个完整快照，
  * 不会看到「删了一个但索引还没退」的中间态。
@@ -30,15 +40,13 @@ import java.util.UUID
  *
  * 导入本地文件不联网（本地没有 `subscription-userinfo` 可问）；导入链接、扫码之后才去拉一次。
  * 拉失败不算导入失败 —— 订阅照样进列表，卡片上标一句原因，下次刷新再试。
- *
- * @param context 只用 `applicationContext`：它比任何页面都活得久
  */
-class SubscriptionRepository(context: Context) {
+class SubscriptionRepository private constructor(context: Context) {
 
     private val context = context.applicationContext
-    private val store = SubscriptionStore(this.context)
+    private val storage = SubscriptionStorage(this.context)
 
-    private val _items = MutableStateFlow(store.load())
+    private val _items = MutableStateFlow(storage.load())
     val items: StateFlow<List<Subscription>> = _items.asStateFlow()
 
     /** 串行化写入：拖拽与导入可能同时发生，交错写会把列表顺序弄乱。 */
@@ -182,7 +190,7 @@ class SubscriptionRepository(context: Context) {
 
     private suspend fun persist(items: List<Subscription>) {
         _items.value = items
-        withContext(Dispatchers.IO) { store.save(items) }
+        withContext(Dispatchers.IO) { storage.save(items) }
     }
 
     private suspend fun fetch(address: String, userAgent: String?): FetchResult =
@@ -237,8 +245,8 @@ class SubscriptionRepository(context: Context) {
         data class Failure(val reason: String) : FetchResult
     }
 
-    private companion object {
-        const val TimeoutMs = 8_000
+    companion object {
+        private const val TimeoutMs = 8_000
 
         /**
          * 默认 UA。
@@ -247,7 +255,23 @@ class SubscriptionRepository(context: Context) {
          * 当成浏览器，回一堆 HTML 或直接 403。这里沿用这个客户端系的标识 ——
          * 我们只读响应头，不解析正文，标识的作用只是「让它给」。
          */
-        const val UserAgent = "ClashMetaForAndroid/2.11.37"
+        private const val UserAgent = "ClashMetaForAndroid/2.11.37"
+
+        /**
+         * 进程内唯一的一份。
+         *
+         * 双检锁而不是 `by lazy`：`lazy` 要挂在某个对象上，而这里需要 `Context`；
+         * `by lazy` 的初始化块里拿不到调用方传进来的那个。可见性必须 `@Volatile`，
+         * 否则另一个线程可能看到一个构造了一半的实例。
+         */
+        @Volatile
+        private var instance: SubscriptionRepository? = null
+
+        /** 取单例。第一次调用时用 [context] 的 application context 建。 */
+        fun instance(context: Context): SubscriptionRepository =
+            instance ?: synchronized(this) {
+                instance ?: SubscriptionRepository(context.applicationContext).also { instance = it }
+            }
     }
 }
 

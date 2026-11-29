@@ -1,6 +1,8 @@
-package com.liomix.virgo.feature.subscription.data
+package com.liomix.virgo.data.storage
 
 import android.content.Context
+import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.data.model.Traffic
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -17,7 +19,7 @@ import java.io.File
  * 写入走「先写临时文件再改名」：直接覆盖原文件时，进程在写一半被杀会留下一个残缺的
  * JSON，下次启动整个列表就没了。改名是原子的，最坏情况是这一次没写进去、上一次的还在。
  */
-internal class SubscriptionStore(context: Context) {
+internal class SubscriptionStorage(context: Context) {
 
     private val file = File(context.filesDir, FileName)
 

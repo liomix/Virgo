@@ -42,13 +42,14 @@ import androidx.compose.ui.unit.dp
 import com.liomix.virgo.component.Card
 import com.liomix.virgo.component.Refresh
 import com.liomix.virgo.component.RefreshDefaults
+import com.liomix.virgo.common.formatBytes
+import com.liomix.virgo.common.formatDate
+import com.liomix.virgo.common.hostOf
+import com.liomix.virgo.common.relativeTime
 import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.Space
-import com.liomix.virgo.feature.subscription.data.Subscription
-import com.liomix.virgo.feature.subscription.data.Traffic
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.data.model.Traffic
 
 /**
  * 一张订阅卡：左边一道抓握点，右边四行信息 —— 名称、来源与更新时间、用量与到期、进度条。
@@ -360,46 +361,6 @@ private fun expiryText(traffic: Traffic): String = when {
     traffic.isExpired -> "已过期"
     else -> formatDate(traffic.expireAt)
 }
-
-/** `https://a.b.com/path?x=1` → `a.b.com`；本地文件没有主机名，就说是本地。 */
-private fun hostOf(url: String): String? = when {
-    url.startsWith("content://") -> "本地文件"
-    else -> runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.isNotEmpty() }
-}
-
-/** 「刚刚 / 12 分钟前 / 2 小时前 / 3 天前」；从没成功过就如实说。 */
-private fun relativeTime(at: Long): String {
-    if (at <= 0L) return "还没更新"
-    val minutes = (System.currentTimeMillis() - at) / 60_000L
-    return when {
-        minutes < 1 -> "刚刚"
-        minutes < 60 -> "$minutes 分钟前"
-        minutes < 60 * 24 -> "${minutes / 60} 小时前"
-        minutes < 60 * 24 * 30 -> "${minutes / (60 * 24)} 天前"
-        else -> formatDate(at / 1000L)
-    }
-}
-
-private fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0B"
-    val units = arrayOf("B", "KB", "MB", "GB", "TB", "PB")
-    var value = bytes.toDouble()
-    var unit = 0
-    while (value >= 1024 && unit < units.lastIndex) {
-        value /= 1024
-        unit++
-    }
-    // 整数就不带小数点：`200 GB` 比 `200.0 GB` 干净。
-    val rounded = (value * 10).toLong() / 10.0
-    return if (rounded % 1.0 == 0.0) {
-        "${rounded.toLong()}${units[unit]}"
-    } else {
-        String.format(Locale.US, "%.1f%s", rounded, units[unit])
-    }
-}
-
-private fun formatDate(epochSeconds: Long): String =
-    SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(epochSeconds * 1000L))
 
 /** 用量条的高度。再高就抢了上面三行文字的注意力。 */
 private val TrafficBarHeight = 4.dp

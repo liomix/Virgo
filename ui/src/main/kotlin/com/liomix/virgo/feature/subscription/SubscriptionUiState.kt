@@ -1,7 +1,7 @@
 package com.liomix.virgo.feature.subscription
 
 import androidx.compose.runtime.Immutable
-import com.liomix.virgo.feature.subscription.data.Subscription
+import com.liomix.virgo.data.model.Subscription
 
 /**
  * 订阅页状态。

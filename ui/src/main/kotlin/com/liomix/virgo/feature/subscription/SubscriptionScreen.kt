@@ -53,7 +53,7 @@ import com.liomix.virgo.feature.subscription.component.ConfigCard
 import com.liomix.virgo.feature.subscription.component.ConfigEditPop
 import com.liomix.virgo.feature.subscription.component.ImportPop
 import com.liomix.virgo.feature.subscription.component.QRCodeScan
-import com.liomix.virgo.feature.subscription.data.Subscription
+import com.liomix.virgo.data.model.Subscription
 import com.liomix.virgo.layout.BaseScreenLayout
 import com.liomix.virgo.layout.ListSlopKey
 import com.liomix.virgo.layout.LocalScreenChrome

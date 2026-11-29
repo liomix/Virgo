@@ -4,9 +4,9 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.liomix.virgo.feature.subscription.data.ImportOutcome
-import com.liomix.virgo.feature.subscription.data.Subscription
-import com.liomix.virgo.feature.subscription.data.SubscriptionRepository
+import com.liomix.virgo.data.repository.ImportOutcome
+import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.data.repository.SubscriptionRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -29,7 +29,8 @@ import kotlinx.coroutines.launch
  */
 class SubscriptionViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = SubscriptionRepository(application)
+    // 进程内唯一的那一份：代理页以后读的是同一份列表，不会各拿一份快照再互相覆盖。
+    private val repository = SubscriptionRepository.instance(application)
     private val importing = MutableStateFlow(false)
 
     /** 正在刷新的条目。界面靠它决定哪张卡的刷新图标该转。 */
