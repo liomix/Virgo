@@ -7,6 +7,7 @@ import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
 import com.liomix.virgo.data.repository.ProxyRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
+import com.liomix.virgo.data.store.ProxyModeStore
 import com.liomix.virgo.data.store.UiPreferences
 import com.liomix.virgo.model.ProxySort
 import com.liomix.virgo.model.TunnelMode
@@ -41,7 +42,8 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
     private val proxies = ProxyRepository.instance(application)
     private val preferences = UiPreferences.instance(application)
 
-    private val mode = MutableStateFlow(TunnelMode.Rule)
+    // 模式与首页共用同一份：两个页面各持一个 StateFlow 的话，切了模式回首页还是旧值。
+    private val mode = ProxyModeStore.mode
     private val sort = MutableStateFlow(ProxySort.Default)
 
     /**
@@ -163,7 +165,7 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
      * 否则会出现"界面上写着全局，实际还在走规则"。
      */
     fun changeMode(next: TunnelMode) {
-        mode.value = next
+        ProxyModeStore.set(next)
     }
 
     /** 换排序。纯显示顺序，不落盘、不发请求。 */

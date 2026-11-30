@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import com.liomix.virgo.component.Card
 import com.liomix.virgo.component.Tooltip
 import com.liomix.virgo.designsystem.Space
+import com.liomix.virgo.designsystem.delayToneOf
+import com.liomix.virgo.designsystem.markColor
 import com.liomix.virgo.designsystem.VirgoTheme
 import kotlin.math.roundToInt
 
@@ -58,7 +60,7 @@ import kotlin.math.roundToInt
  *
  * ## 点是什么
  *
- * 一颗点 = 一个地区里**真的有节点**。颜色就是那颗节点延迟的颜色（见 [DelayTone.pin]）：
+ * 一颗点 = 一个地区里**真的有节点**。颜色就是那颗节点延迟的颜色（见 `DelayTone.markColor`）：
  * 绿快、蓝中、橙慢、灰没测过 —— 地图上不必点开任何东西就知道哪片儿能连。
  *
  * 点是在"发光"，不是套了一圈光晕：把同一个圆糊成一团光再压上清晰的那颗，边缘是渐隐的；
@@ -165,7 +167,7 @@ private fun MarkerLayer(
         content = {
             markers.forEach { marker ->
                 MarkerDot(
-                    color = delayToneOf(marker.delay).pin(night),
+                    color = delayToneOf(marker.delay).markColor(night),
                     selected = marker.selected,
                     onClick = { onSelect(marker.name) },
                 )
@@ -175,7 +177,7 @@ private fun MarkerLayer(
                 Tooltip(
                     text = selected.label,
                     // 颜色跟着那颗点：同一份延迟，点在哪儿、说的是谁，一眼对得上。
-                    accent = delayToneOf(selected.delay).pin(night),
+                    accent = delayToneOf(selected.delay).markColor(night),
                     detail = delay?.let { "$it ms" },
                 )
             }

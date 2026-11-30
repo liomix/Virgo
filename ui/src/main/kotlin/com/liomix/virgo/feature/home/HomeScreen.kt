@@ -1,36 +1,44 @@
 package com.liomix.virgo.feature.home
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import com.liomix.virgo.designsystem.Dimens
 import com.liomix.virgo.designsystem.Space
 import com.liomix.virgo.designsystem.VirgoTheme
+import com.liomix.virgo.feature.home.component.HomeNodeCard
 import com.liomix.virgo.feature.home.component.StartButton
+import com.liomix.virgo.feature.home.component.UsageCard
 import com.liomix.virgo.layout.BaseScreenLayout
+import com.liomix.virgo.model.TunnelMode
 
 /**
- * 首页：屏幕正中一颗启动键，下面两行是它此刻的状态。
+ * 首页：两张卡说清"现在什么样"，一颗键决定"连不连"。
  *
- * ## 为什么整页只有这一组东西
+ * ## 从上到下为什么是这个顺序
  *
- * 打开应用要做的第一件事是"连上"，不是读数据。所以这里不排卡片，也不放"开机自启"这类
- * 开关（它们属于设置）；更不在按钮下面垫一段"转发记录"的占位 —— 那会把这颗键顶到屏幕
- * 上面去。一屏一件事，重心才真的落在正中。
+ * 1. **节点卡**：走的是谁、多快、什么模式 —— 打开就要确认的那一行；
+ * 2. **用量卡**：还剩多少 —— 一天只看一两次，放在节点下面正好；
+ * 3. **启动键**：这一页唯一的动作，压在下方偏中的位置。
+ *
+ * 前两样是**读**，最后一样是**做**。中间留一段空白，就是把"看"和"动手"分开的那口气 ——
+ * 卡片紧贴着按钮会把按钮读成第三张卡的一部分。
+ *
+ * ## 为什么按钮不贴着底边
+ *
+ * 它悬在离底边约三成的位置而不是压到底：下面是悬浮底栏，按钮再往下会和它挤在一起；
+ * 而完全居中又会让上面的两张卡显得是被甩上去的。三分之一上、三分之一下，视线从卡片
+ * 落到按钮时是顺的。
  *
  * 纯 UI：没有 `remember`、没有 ViewModel，所有输入都来自参数 —— 预览和测试不需要装配。
  *
- * @param state 运行状态
+ * @param state 运行状态、当前节点、用量、模式
  * @param onToggleRunning 按下主按钮：运行中就停止，否则启动
  */
 @Composable
@@ -45,50 +53,63 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(horizontal = Dimens.screenPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
-            // 整组垂直居中：按钮落在正中，两行字紧贴它下面。
-            verticalArrangement = Arrangement.Center,
         ) {
+            Spacer(Modifier.height(Space.sm))
+
+            // 没有订阅时这两张卡都不出现：那时候页面上只有"去导入"这一件事，
+            // 钉两张空卡在那儿只会让人以为数据丢了。
+            state.node?.let { node ->
+                HomeNodeCard(
+                    nodeName = node.name,
+                    delay = node.delay,
+                    mode = state.mode,
+                )
+                Spacer(Modifier.height(Space.sm))
+            }
+
+            state.usage?.let { usage ->
+                UsageCard(used = usage.used, total = usage.total)
+            }
+
+            Spacer(Modifier.weight(1f))
+
             StartButton(
                 running = state.running,
                 busy = state.starting,
                 onToggle = onToggleRunning,
             )
 
-            Spacer(Modifier.height(Space.xl))
-            Text(
-                text = when {
-                    // 已经跑起来时先报"运行中"：启动协程可能还差几百毫秒才收尾。
-                    state.running -> "运行中"
-                    state.starting -> "正在启动…"
-                    else -> "已停止"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(Space.xs))
-            Text(
-                text = when {
-                    state.running -> "正在接管系统流量"
-                    state.starting -> "正在准备配置与授权"
-                    else -> "流量直连，未开启代理"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            // 按钮下方这一段的权重：决定了它"悬在偏下"而不是"贴底"。
+            Spacer(Modifier.weight(StartBottomWeight))
         }
+    }
+}
+
+/**
+ * 启动键下方留白的权重（上方是 1）。
+ *
+ * 0.45 ≈ 按钮落在剩余空间的 69% 处：离底栏还有一拳，又不至于整颗被顶到屏幕中间。
+ */
+private const val StartBottomWeight = 0.45f
+
+@Preview(showBackground = true, backgroundColor = 0xFFFBF8FF)
+@Composable
+private fun HomeScreenPreview() {
+    VirgoTheme {
+        HomeScreen(
+            state = HomeUiState(
+                running = true,
+                mode = TunnelMode.Rule,
+                node = HomeNodeInfo(name = "香港 01", delay = 10),
+                usage = HomeUsage(used = 3L shl 30, total = 253L shl 30),
+            ),
+            onToggleRunning = {},
+        )
     }
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFFFBF8FF)
 @Composable
-private fun HomeScreenPreview() {
-    VirgoTheme { HomeScreen(state = HomeUiState(running = true), onToggleRunning = {}) }
-}
-
-@Preview(showBackground = true, backgroundColor = 0xFFFBF8FF)
-@Composable
-private fun HomeScreenStoppedPreview() {
-    VirgoTheme { HomeScreen(state = HomeUiState(running = false), onToggleRunning = {}) }
+private fun HomeScreenEmptyPreview() {
+    VirgoTheme { HomeScreen(state = HomeUiState(), onToggleRunning = {}) }
 }

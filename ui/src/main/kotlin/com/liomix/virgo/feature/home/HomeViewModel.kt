@@ -4,17 +4,25 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.data.repository.ProxyRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
 import com.liomix.virgo.data.repository.TunnelRepository
 import com.liomix.virgo.data.repository.TunnelStart
+import com.liomix.virgo.common.withoutNodePrefix
+import com.liomix.virgo.data.store.ProxyModeStore
+import com.liomix.virgo.data.store.UiPreferences
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -34,6 +42,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val subscriptions = SubscriptionRepository.instance(application)
     private val tunnel = TunnelRepository.instance(application)
+    private val proxies = ProxyRepository.instance(application)
+    private val preferences = UiPreferences.instance(application)
 
     private val starting = MutableStateFlow(false)
 
@@ -45,8 +55,75 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 2)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    val uiState: StateFlow<HomeUiState> = combine(tunnel.running, starting) { running, starting ->
-        HomeUiState(running = running, starting = starting)
+    /**
+     * 当前订阅：与代理页同一套约定 —— 订阅列表的"选中"还没做，先按第一条。
+     *
+     * 用 `Eagerly` 而不是等页面订阅：切走之后订阅被改了（改名、更新用量），回来不能还是旧的。
+     */
+    private val currentSubscription: StateFlow<Subscription?> = subscriptions.items
+        .map { it.firstOrNull() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = subscriptions.items.value.firstOrNull(),
+        )
+
+    init {
+        // 首页要显示"走的是谁"，节点名与延迟都在配置里。所以换订阅时让仓库把那一份准备好
+        // —— 与代理页同一套（有缓存时是空操作，不会重复下载）。
+        //
+        // 代价是冷启动会拉一次配置：这是用户自己的订阅地址，且本来打开代理页也要拉。
+        // 拉失败不影响界面 —— 节点名还在（存在订阅上），延迟显示成一条短横线。
+        viewModelScope.launch {
+            currentSubscription
+                .map { it?.id }
+                .distinctUntilChanged()
+                .collect { id ->
+                    subscriptions.items.value.firstOrNull { it.id == id }
+                        ?.let(proxies::ensureLoaded)
+                }
+        }
+    }
+
+    /**
+     * 当前订阅 + 一条显示偏好。
+     *
+     * 合成一个值只是为了让 [uiState] 那边仍是五个输入 —— `combine` 的类型化重载最多五个，
+     * 多一个就得退回数组版本，那个版本会丢掉类型。
+     */
+    private data class Current(val subscription: Subscription?, val stripPrefix: Boolean)
+
+    private val current: Flow<Current> = combine(
+        currentSubscription,
+        preferences.stripNodePrefix,
+    ) { subscription, stripPrefix -> Current(subscription, stripPrefix) }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        tunnel.running,
+        starting,
+        current,
+        proxies.snapshots,
+        ProxyModeStore.mode,
+    ) { running, starting, current, snapshots, mode ->
+        val subscription = current.subscription
+        val snapshot = subscription?.let { snapshots[it.id] }
+
+        // 走的是谁：用户选过就按选的，没选过就是配置里的第一个（也是内核的默认）。
+        // 延迟按**原名**去查（延迟表是按原名索引的），显示名才走前缀过滤。
+        val nodeName = subscription?.selectedNode ?: snapshot?.nodes?.firstOrNull()?.name
+
+        HomeUiState(
+            running = running,
+            starting = starting,
+            mode = mode,
+            node = nodeName?.let { name ->
+                HomeNodeInfo(
+                    name = if (current.stripPrefix) name.withoutNodePrefix() else name,
+                    delay = snapshot?.delays?.get(name),
+                )
+            },
+            usage = subscription?.traffic?.let { HomeUsage(used = it.used, total = it.total) },
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(StopTimeoutMs),

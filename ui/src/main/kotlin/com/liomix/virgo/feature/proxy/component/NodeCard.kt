@@ -17,6 +17,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.component.Card
 import com.liomix.virgo.data.model.ProxyNode
+import com.liomix.virgo.designsystem.delayToneOf
+import com.liomix.virgo.designsystem.valueColor
 import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.Space
 
@@ -81,7 +83,7 @@ fun NodeCard(
                 text = delayLabel(node.delay),
                 // 比名字大一档：这一行里它是"要比较的那个数"，扫列表时先看的就是它。
                 style = MaterialTheme.typography.titleMedium,
-                color = delayToneOf(node.delay).color(),
+                color = delayToneOf(node.delay).valueColor(),
                 maxLines = 1,
                 textAlign = TextAlign.Center,
                 // 固定宽度的槽位 + 居中：2 位数与 4 位数在同一个位置对齐，扫一列时不必
