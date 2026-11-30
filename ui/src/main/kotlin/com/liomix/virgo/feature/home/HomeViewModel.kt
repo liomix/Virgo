@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import com.liomix.virgo.data.model.Subscription
 import com.liomix.virgo.data.model.TrafficSpeed
+import com.liomix.virgo.data.repository.ActiveNodeWatcher
 import com.liomix.virgo.data.repository.ProxyRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
 import com.liomix.virgo.data.repository.TunnelRepository
@@ -93,6 +94,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         ?.let(proxies::ensureLoaded)
                 }
         }
+
+        // 当前节点的心跳：启动 / 换节点 / 每 30 秒测一次，首页那张卡读的就是它。
+        ActiveNodeWatcher.instance(application).ensureStarted()
 
         // 用量得自己会动。
         //

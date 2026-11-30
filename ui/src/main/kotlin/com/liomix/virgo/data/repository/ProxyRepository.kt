@@ -171,6 +171,26 @@ class ProxyRepository private constructor(context: Context) {
         return nodes
     }
 
+    /**
+     * 只测一个节点，并把结果写回快照。
+     *
+     * 给"当前节点"用：整片节点要手动测（几百个握手不能自动跑），但正在用的那一颗值得
+     * 一直有心跳 —— 首页与代理页显示的都是它。
+     *
+     * 测不到（超时 / 解析失败）时**不动**旧值：一次握手失败不等于这条线坏了，
+     * 把数字抹成一条横线反而像"刚坏掉"。
+     */
+    suspend fun measure(subscription: Subscription, nodeName: String) {
+        val snapshot = _snapshots.value[subscription.id] ?: return
+        val node = snapshot.nodes.firstOrNull { it.name == nodeName } ?: return
+        if (node.server.isBlank() || node.port !in 1..65535) return
+
+        val delay = ping(node.server, node.port) ?: return
+        update(subscription.id) { current ->
+            (current ?: snapshot).copy(delays = current?.delays.orEmpty() + (node.name to delay))
+        }
+    }
+
     private fun update(id: String, transform: (ProxySnapshot?) -> ProxySnapshot) {
         _snapshots.update { snapshots -> snapshots + (id to transform(snapshots[id])) }
     }

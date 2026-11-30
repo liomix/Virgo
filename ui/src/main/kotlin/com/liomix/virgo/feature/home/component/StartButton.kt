@@ -64,9 +64,10 @@ import kotlinx.coroutines.isActive
  *
  * `home_start.json` 只有 900ms（54 帧 @60fps）。靠播放器"播一遍"的话，一次启动（导配置 +
  * 要授权）那么长的过程里它早就播完了 —— 看着就像没播。所以进度由这里自己驱动：
- * 启动中与运行中一遍遍来回走（0→1→0），停下固定回末帧（素材是"画入"动画，首帧还没成形）。
+ * 启动中与运行中一遍遍往前播（0→1 再来一遍），停下固定回末帧。
  *
- * 单向循环（1 之后直接回 0）会闪：末帧是完整的纸飞机，首帧什么都没有。来回走没有那一跳。
+ * 素材已经是一条闭合循环：第 20 帧与第 73 帧的飞机位置、旋转逐位相同，所以"从头再来"
+ * 没有跳变。上一版用来回摆，看起来就是"飞机倒着飞"—— 那是代码的问题，不是素材的。
  *
  * 顺带绕开两个坑：调用方给的进度不走 Lottie 的内部计时；也不必靠 `key` 重建播放器来"从头播"
  * （重建会让长连接重新加载，反而更容易卡在第 0 帧）。
@@ -124,8 +125,8 @@ fun StartButton(
     // 什么时候飞：启动中要飞（它在"做事"），跑起来之后也要飞（它在"活着"）。
     val flying = busy || running
 
-    // 自己驱动的进度。素材只有 900ms 且是"画入"动画 —— 单向从头再来会闪一下，
-    // 所以来回走：展开 → 收回 → 展开，看起来才是一条连续的动效。
+    // 自己驱动的进度：**只向前**。素材本身是一条闭合的前飞循环（第 20 帧与第 73 帧的
+    // 飞机位置、旋转逐位相同），所以从头再来是无缝的；上一版来回摆，看上去就是"倒着飞"。
     val progress = remember { Animatable(1f) }
     LaunchedEffect(flying) {
         if (!flying) {
@@ -133,12 +134,9 @@ fun StartButton(
             return@LaunchedEffect
         }
         while (isActive) {
+            progress.snapTo(0f)
             progress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(StartButtonDefaults.CycleMs, easing = LinearEasing),
-            )
-            progress.animateTo(
-                targetValue = 0f,
                 animationSpec = tween(StartButtonDefaults.CycleMs, easing = LinearEasing),
             )
         }
@@ -238,8 +236,8 @@ object StartButtonDefaults {
     /** 按下时缩到多少。再小就显得按钮被压扁了。 */
     const val PressedScale = 0.94f
 
-    /** 素材本身的时长（54 帧 @ 60fps）。循环一圈就这么长。 */
-    const val CycleMs = 900
+    /** 素材本身的时长：53 帧 @ 60fps（`ip 20 → op 73`）。循环一圈就这么长。 */
+    const val CycleMs = 883
 
     /** 光晕中心的浓度：中心被盘子盖住，实际只看得到边上那圈。 */
     const val GlowAlpha = 0.55f

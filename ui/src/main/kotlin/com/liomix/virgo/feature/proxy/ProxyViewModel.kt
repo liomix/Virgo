@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.data.repository.ActiveNodeWatcher
 import com.liomix.virgo.data.repository.ProxyRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
 import com.liomix.virgo.data.store.ProxyModeStore
@@ -67,6 +68,9 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     init {
+        // 当前节点的心跳：代理页顶上看的就是这个数，换节点后 30 秒内会自动补一次。
+        ActiveNodeWatcher.instance(application).ensureStarted()
+
         // 换订阅 → 让仓库把它的节点准备好（有缓存时是空操作）。
         // 放在 init 里而不是界面里：这是数据的事，页面不该负责"记得去加载"。
         viewModelScope.launch {
