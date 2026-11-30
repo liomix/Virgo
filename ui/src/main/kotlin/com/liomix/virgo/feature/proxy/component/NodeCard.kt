@@ -95,11 +95,15 @@ fun NodeCard(
 }
 
 /** 有数字就报数字，没有就一条短横线 —— 空着会让人以为是漏画了。 */
-private fun delayLabel(delay: Int?): String = if (delay != null && delay > 0) "$delay" else "—"
+internal fun delayLabel(delay: Int?): String = if (delay != null && delay > 0) "$delay" else "—"
 
-/** 延迟的颜色：快 / 中 / 慢 / 未知，四档用四个语义色，不跟主题色相走。 */
+/**
+ * 延迟的颜色：快 / 中 / 慢 / 未知，四档用四个语义色，不跟主题色相走。
+ *
+ * 地图上的小圆点与卡片上的数字取的是同一份 —— 同一个节点在两处不该是两种颜色。
+ */
 @Composable
-private fun delayColor(delay: Int?): Color {
+internal fun delayColor(delay: Int?): Color {
     val semantic = VirgoTheme.colors
     return when {
         delay == null || delay <= 0 -> MaterialTheme.colorScheme.onSurfaceVariant

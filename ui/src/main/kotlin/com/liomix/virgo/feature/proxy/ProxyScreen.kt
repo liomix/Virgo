@@ -31,7 +31,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.common.withoutNodePrefix
 import com.liomix.virgo.component.Button
-import com.liomix.virgo.common.withoutNodePrefix
 import com.liomix.virgo.component.ButtonStyle
 import com.liomix.virgo.component.EmptyState
 import com.liomix.virgo.component.Loading
@@ -44,7 +43,9 @@ import com.liomix.virgo.designsystem.Dimens
 import com.liomix.virgo.designsystem.Motion
 import com.liomix.virgo.designsystem.Space
 import com.liomix.virgo.designsystem.VirgoTheme
+import com.liomix.virgo.feature.proxy.component.MapCard
 import com.liomix.virgo.feature.proxy.component.NodeCard
+import com.liomix.virgo.feature.proxy.component.mapMarkersOf
 import com.liomix.virgo.layout.BaseScreenLayout
 import com.liomix.virgo.layout.ListSlopKey
 import com.liomix.virgo.layout.LocalScreenChrome
@@ -53,7 +54,7 @@ import com.liomix.virgo.model.ProxySort
 import com.liomix.virgo.model.TunnelMode
 
 /**
- * 代理页：顶栏（排序 / 订阅名 / 测速）→ 规则栏 → 一片节点。
+ * 代理页：顶栏（排序 / 订阅名 / 测速）→ 规则栏 → 地图（固定）→ 一片节点。
  *
  * ## 为什么页头是两行
  *
@@ -71,6 +72,9 @@ import com.liomix.virgo.model.TunnelMode
  * - 读失败了：一句原因 + 重试，别让用户对着空白猜；
  * - 有节点：网格。下拉**重测延迟**（还没读到节点时才退化成重读配置）—— 指示器浮在顶栏之上，
  *   内容照旧不清屏。
+ *
+ * 地图不属于这四种状态里的任何一种：它在页头，四种状态下都在（没有订阅时整页连页头一起
+ * 没有意义，所以那时不画）。
  *
  * @param actions 页面能做的事，与外层解耦（见 [ProxyActions]）
  */
@@ -100,6 +104,11 @@ private fun ProxyPage(
 ) {
     val section = state.section
 
+    // 地图上的点就是这一片节点：名字认得出地区的才摆（见 mapMarkersOf）。
+    val markers = remember(section?.nodes, state.stripNodePrefix) {
+        mapMarkersOf(section?.nodes.orEmpty(), state.stripNodePrefix)
+    }
+
     BaseScreenLayout(
         header = {
             Column {
@@ -113,6 +122,20 @@ private fun ProxyPage(
                     enabled = section?.nodes?.isNotEmpty() == true,
                 )
                 RuleBar(mode = state.mode, onSelect = actions.changeMode)
+
+                // 地图放在 header 里而不是列表里：它说的是"我在哪些地区"，与"这一屏排了哪些
+                // 节点"是两件事。跟着滚走之后，滚到第二十个节点就再也看不到分布了。
+                if (section != null) {
+                    MapCard(
+                        markers = markers,
+                        onSelectNode = actions.selectNode,
+                        modifier = Modifier.padding(
+                            start = Dimens.screenPadding,
+                            end = Dimens.screenPadding,
+                            top = Space.sm,
+                        ),
+                    )
+                }
             }
         },
     ) {
@@ -218,6 +241,7 @@ private fun NodeGrid(
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
+
             // 重读失败时节点还在（旧清单不是错的），但得说一句这次为什么没读到，
             // 否则用户拉完只能看到转圈停下、什么都没有发生。
             section.error?.let { message ->

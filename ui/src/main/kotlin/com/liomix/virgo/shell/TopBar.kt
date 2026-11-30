@@ -1,6 +1,5 @@
 package com.liomix.virgo.shell
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -37,12 +36,13 @@ import com.liomix.virgo.designsystem.VirgoIcons
  * 代价只是标题可用的宽度变窄，太长就省略。要拿到两侧的真实宽度只能先量再摆，
  * 所以用 [SubcomposeLayout]：动作是调用方给的 slot，组合之前没人知道它有多宽。
  *
- * ## 不吃状态栏 inset、也不铺毛玻璃
+ * ## 不吃状态栏 inset、也不铺底色
  *
  * 状态栏由页面骨架统一让出（见 `BaseScreenLayout`），顶栏只负责自己那 56dp。
- * 背景用实色而不是毛玻璃：骨架里顶栏与内容是上下排布，内容**滚不过去**，
- * 模糊没有可模糊的东西。要让内容从栏下穿过，得把骨架改成叠加层 —— 那是另一件事，
- * 等真有长列表页面需要那层朦胧感再做，现在做只是空转。
+ *
+ * 底色留空（透明）而不是刷一块 `background`：页面底色现在带一层主题色雾
+ * （见 `defaultBackdrop`），顶栏若还是实色，就会在页头留下一条与下面不同的方斑。
+ * 骨架里顶栏与内容是上下排布，内容**滚不过去**，所以透明不会出现"文字压着正文"。
  *
  * @param title 单行标题，过长省略
  * @param onBackClick 返回回调；`null` 时不显示返回键
@@ -60,7 +60,6 @@ fun TopBar(
     SubcomposeLayout(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.background)
             .height(Dimens.topBarHeight),
     ) { constraints ->
         val width = constraints.maxWidth

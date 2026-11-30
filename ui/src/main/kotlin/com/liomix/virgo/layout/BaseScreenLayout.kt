@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.liomix.virgo.designsystem.Dimens
 import com.liomix.virgo.designsystem.Space
+import com.liomix.virgo.designsystem.defaultBackdrop
 import kotlin.math.min
 
 /**
@@ -109,7 +110,8 @@ val LocalBottomBarSpace = staticCompositionLocalOf<Dp> { 0.dp }
  *
  * @param header 顶部插槽：传了就在内容之上铺一条（通常是 shell 的 TopBar）。
  *   `null` 表示这个页面没有顶栏，内容直接从顶部开始。
- * @param backgroundBrush 全局背景；`null` 表示用主题纯色底
+ * @param backgroundBrush 全局背景；`null` 表示用默认背景（主题底色 + 一层主题色雾，
+ *   见 [com.liomix.virgo.designsystem.defaultBackdrop]）
  */
 @Composable
 fun BaseScreenLayout(
@@ -124,11 +126,10 @@ fun BaseScreenLayout(
         .calculateBottomPadding()
     val bottomInset = navigationBarHeight + LocalBottomBarSpace.current
 
-    val backgroundModifier = if (backgroundBrush != null) {
-        Modifier.background(backgroundBrush)
-    } else {
-        Modifier.background(MaterialTheme.colorScheme.background)
-    }
+    // 先纯色、再色雾：背景刷子是半透明的，只画它就会透出窗口自己的底色。
+    val backgroundModifier = Modifier
+        .background(MaterialTheme.colorScheme.background)
+        .background(backgroundBrush ?: defaultBackdrop())
 
     CompositionLocalProvider(LocalScreenChrome provides ScreenChrome(bottomInset)) {
         Column(
