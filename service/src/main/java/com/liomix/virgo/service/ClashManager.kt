@@ -70,6 +70,20 @@ class ClashManager(private val context: Context) : IClashManager,
         return applied
     }
 
+    override fun setMode(mode: String): Boolean {
+        val target = when (mode) {
+            "rule" -> TunnelState.Mode.Rule
+            "global" -> TunnelState.Mode.Global
+            "direct" -> TunnelState.Mode.Direct
+            else -> return false
+        }
+
+        // 只改这一个字段，别的 override（端口、DNS…）原样带回去，别一次切换把用户其它设置清掉。
+        val current = Clash.queryOverride(Clash.OverrideSlot.Session)
+        patchOverride(Clash.OverrideSlot.Session, current.copy(mode = target))
+        return true
+    }
+
     override fun patchOverride(slot: Clash.OverrideSlot, configuration: ConfigurationOverride) {
         Clash.patchOverride(slot, configuration)
 

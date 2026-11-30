@@ -24,6 +24,16 @@ interface IClashManager {
      */
     fun selectNode(name: String): Boolean
 
+    /**
+     * 切换分流模式（`rule` / `global` / `direct`）。
+     *
+     * 模式不是 selector，没有"即时 patch"的通道：它是配置的一部分，所以写进 Session override，
+     * 再让 [ConfigurationModule] 重载一次配置 —— 那条链路已经在了（override 变更广播）。
+     *
+     * @return 参数认识、并且已经发出去了
+     */
+    fun setMode(mode: String): Boolean
+
     suspend fun healthCheck(group: String)
     suspend fun updateProvider(type: Provider.Type, name: String)
 

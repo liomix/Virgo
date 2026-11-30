@@ -233,6 +233,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                             // 内核起好了，才轮到"用哪个节点"这一步：配置里那份默认选择
                             // 是机场定的，不一定是用户在这台机器上选的那个。
                             subscription.selectedNode?.let { tunnel.applyNodeSelection(it) }
+                            // 模式同理：界面上写着"全局"，内核不能还在走规则。
+                            tunnel.applyMode(ProxyModeStore.mode.value)
                         }
                     }
                     is TunnelStart.NeedsPermission -> _consent.emit(result.intent)

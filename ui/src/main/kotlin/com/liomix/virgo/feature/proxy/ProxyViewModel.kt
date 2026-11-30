@@ -69,9 +69,27 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = subscriptions.items.value.firstOrNull(),
         )
 
+    /** 这一片节点里，哪些订阅已经"静默补测"过一遍了。 */
+    private val autoTested = mutableSetOf<String>()
+
     init {
         // 当前节点的心跳：代理页顶上看的就是这个数，换节点后 30 秒内会自动补一次。
         ActiveNodeWatcher.instance(application).ensureStarted()
+
+        // 进页面时如果这一片**一个延迟都没有**，静默测一遍。
+        //
+        // 只测这一次：测出来的数活在快照里，下次再进来还在，所以不会每进一次页面就
+        // 把所有节点重新握一遍手。全都没测通的情况也不会反复重试 —— `autoTested` 记着。
+        viewModelScope.launch {
+            proxies.snapshots.collect { snapshots ->
+                val subscription = currentSubscription.value ?: return@collect
+                val snapshot = snapshots[subscription.id] ?: return@collect
+                if (snapshot.nodes.isEmpty()) return@collect
+                if (snapshot.delays.isNotEmpty() || snapshot.testing != null) return@collect
+                if (!autoTested.add(subscription.id)) return@collect
+                proxies.testDelays(subscription)
+            }
+        }
 
         // 换订阅 → 让仓库把它的节点准备好（有缓存时是空操作）。
         // 放在 init 里而不是界面里：这是数据的事，页面不该负责"记得去加载"。
@@ -177,6 +195,9 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun changeMode(next: TunnelMode) {
         ProxyModeStore.set(next)
+        // 跑着才推：没跑时改了也没有意义，下次启动会把当前模式一并带上去。
+        // 模式是配置的一部分，所以后台会重载一次，几百毫秒后新连接才按新模式走。
+        if (tunnel.running.value) viewModelScope.launch { tunnel.applyMode(next) }
     }
 
     /** 换排序。纯显示顺序，不落盘、不发请求。 */

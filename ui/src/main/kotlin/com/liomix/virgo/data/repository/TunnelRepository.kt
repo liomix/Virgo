@@ -16,6 +16,7 @@ import com.liomix.virgo.common.constants.Authorities
 import com.liomix.virgo.common.constants.Intents
 import com.liomix.virgo.common.util.intent
 import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.model.TunnelMode
 import com.liomix.virgo.service.RemoteService
 import com.liomix.virgo.service.StatusProvider
 import com.liomix.virgo.service.TunService
@@ -163,6 +164,18 @@ class TunnelRepository private constructor(context: Context) {
      */
     suspend fun applyNodeSelection(nodeName: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { remote().clash().selectNode(nodeName) }.getOrDefault(false)
+    }
+
+    /**
+     * 把分流模式推给内核。
+     *
+     * 与选节点不同，模式改的是**配置**，所以后台会重载一次（几百毫秒）——
+     * 这期间已有的连接不受影响，新连接按新模式走。
+     *
+     * @return 参数被接受、请求已发出
+     */
+    suspend fun applyMode(mode: TunnelMode): Boolean = withContext(Dispatchers.IO) {
+        runCatching { remote().clash().setMode(mode.clashValue) }.getOrDefault(false)
     }
 
     /**
