@@ -1,20 +1,23 @@
 package com.liomix.virgo.feature.proxy.component
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import com.liomix.virgo.designsystem.Motion
 import com.liomix.virgo.ui.R
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * 一个地理坐标。
@@ -29,7 +32,7 @@ data class GeoPoint(val lon: Float, val lat: Float)
  * 铺进卡片的那一块世界。
  *
  * 底图用的是**等距圆柱投影**（经度 → x、纬度 → y 各自线性），所以一块窗口只要四个数：
- * 经度起点与跨度、纬度上界与跨度。宽高比不匹配卡片时靠拉伸解决 —— 这张图是装饰，
+ * 经度起点与跨度、纬度上界与跨度。宽高比不匹配卡片时靠拉伸解决 —— 这是一张小地图，
  * 不是能用来量距离的地图。
  */
 @Immutable
@@ -47,72 +50,85 @@ data class GeoFrame(
 }
 
 /**
- * 决定「世界的哪一块铺进卡片」。
+ * 地图的视角：一个中心 + 一屏看多宽。
  *
- * 有标记就**框住所有标记**：节点全在东亚时，整张世界地图上那几个点会挤成一团，
- * 而框住之后香港到日本能拉开两百多 dp，名字才读得出来。没有标记时退回一个固定视角
- * （欧亚 + 澳洲），至少看起来是一张地图，而不是一片空白。
+ * 只平移，不缩放 —— 双指缩放要处理第二根手指、缩放锚点与边界回弹，而这里的用处是
+ * 「看看我的节点散在哪儿」，一档固定的比例尺就够了。
  *
- * @param aspect 卡片的宽高比。纬度跨度由它和经度跨度推出来，否则地图会被压扁。
+ * 中心是可变状态：拖动时直接改它（跟手），切换节点时 [glideTo] 滑过去（看得出是"跳到了
+ * 那个点"，而不是毫无过渡地换了一张图）。
  */
-fun geoFrameFor(points: List<GeoPoint>, aspect: Float): GeoFrame {
-    if (points.isEmpty()) {
-        // 默认视角：欧洲到澳洲、北纬 70 到南纬 25。挑这一块是因为它装得下这类订阅里
-        // 最常见的落点（东亚、东南亚、欧洲、澳洲），而看起来仍然是一张「世界地图」，
-        // 不是被裁过的一角。
-        val span = DefaultLonSpan
-        val latSpan = span / aspect
-        return GeoFrame(
-            lonMin = DefaultCenterLon - span / 2,
-            lonSpan = span,
-            latMax = DefaultCenterLat + latSpan / 2,
-            latSpan = latSpan,
-        )
+@Stable
+class MapViewport(
+    initialCenter: GeoPoint,
+    val lonSpan: Float,
+    aspect: Float,
+) {
+    /** 纬度跨度由宽高比推出来：一格经度与一格纬度在屏幕上是等长的。 */
+    val latSpan: Float = lonSpan / aspect
+
+    var center: GeoPoint by mutableStateOf(clamp(initialCenter))
+        private set
+
+    /** 手指把地图拖走 = 窗口往反方向挪。 */
+    fun panBy(deltaLon: Float, deltaLat: Float) {
+        center = clamp(GeoPoint(center.lon + deltaLon, center.lat + deltaLat))
     }
 
-    val lonMinPoint = points.minOf { it.lon }
-    val lonMaxPoint = points.maxOf { it.lon }
-    val latMinPoint = points.minOf { it.lat }
-    val latMaxPoint = points.maxOf { it.lat }
+    /** 滑到某一点。纯平移，用 [animate] 自己做补间，不额外持有 Animatable。 */
+    suspend fun glideTo(target: GeoPoint) {
+        val from = center
+        val to = clamp(target)
+        if (from == to) return
 
-    // 留白让标记不贴着卡片边；同时给一个跨度下限 —— 只有一个节点时不该把地图
-    // 放大到「一片色块 + 一个点」。
-    val span = min(max((lonMaxPoint - lonMinPoint) * FramePadding, MinLonSpan), MaxLonSpan)
-    // 纬度跨度由宽高比推出来，这样一格经度与一格纬度在屏幕上是等长的 ——
-    // 否则地图会被拉长或压扁，海岸线一变形就不像地图了。
-    //
-    // 但跨度大到接近半个地球时，等比推出来的纬度会越过南北极（跨过整个地球只剩空白），
-    // 这时**宁可纵向拉一点**也要把经度方向装下：那张图只有 16% 的浓度，没人会去量它
-    // 是不是等比，而少一颗标记是一眼就看得出来的。
-    val latSpan = min(span / aspect, MaxLatSpan)
-    val centerLat = (latMinPoint + latMaxPoint) / 2
-
-    // 窗口不许露出球外：北边越过 88°、南边低过 -58°（南极不在底图里）都会剩一条空白。
-    //
-    // 这里必须自己夹，不能用 `coerceIn(low, high)`：跨度撑满球面时 low 会等于 high，
-    // 一旦因为浮点误差跑到 high 之上就成了空区间 —— `coerceIn` 会抛异常，整页崩掉。
-    val latMaxLow = GlobeSouthLimit + latSpan
-    val latMax = if (latMaxLow >= GlobeNorthLimit) {
-        GlobeNorthLimit
-    } else {
-        (centerLat + latSpan / 2).coerceIn(latMaxLow, GlobeNorthLimit)
+        animate(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = tween(Motion.Slow, easing = Motion.Emphasized),
+        ) { fraction, _ ->
+            center = GeoPoint(
+                lon = from.lon + (to.lon - from.lon) * fraction,
+                lat = from.lat + (to.lat - from.lat) * fraction,
+            )
+        }
     }
 
-    return GeoFrame(
-        lonMin = (lonMinPoint + lonMaxPoint) / 2 - span / 2,
-        lonSpan = span,
-        latMax = latMax,
-        latSpan = latSpan,
+    /** 窗口不许伸出球外：出去之后底图边上就是空白，一眼假。 */
+    private fun clamp(point: GeoPoint): GeoPoint = GeoPoint(
+        lon = clampAxis(point.lon, lonSpan, GlobeWestLimit, GlobeEastLimit),
+        lat = clampAxis(point.lat, latSpan, GlobeSouthLimit, GlobeNorthLimit),
     )
+
+    /** 单轴夹取：跨度撑满时区间会退化成一个点，取中点，绝不构造空区间。 */
+    private fun clampAxis(value: Float, span: Float, low: Float, high: Float): Float {
+        val half = span / 2
+        val min = low + half
+        val max = high - half
+        return if (min >= max) (min + max) / 2 else value.coerceIn(min, max)
+    }
 }
+
+/** 窗口的四周：底图的边界。南极不在底图里，所以南边停在 -58°。 */
+private const val GlobeWestLimit = -180f
+private const val GlobeEastLimit = 180f
+private const val GlobeNorthLimit = 88f
+private const val GlobeSouthLimit = -58f
+
+/** 由视角算出窗口。 */
+fun geoFrameOf(viewport: MapViewport): GeoFrame = GeoFrame(
+    lonMin = viewport.center.lon - viewport.lonSpan / 2,
+    lonSpan = viewport.lonSpan,
+    latMax = viewport.center.lat + viewport.latSpan / 2,
+    latSpan = viewport.latSpan,
+)
 
 /**
  * 读出底图轮廓。
  *
  * 路径来自 Natural Earth 的 110m 陆地（`world-atlas` 的 TopoJSON），已解卷换日线、
  * 裁在地图两条边上、按 0.3° 抽稀 —— 在卡片的尺寸下，那点误差远小于一个像素。
- * 存成 `res/raw` 里的纯给 `PathParser` 用的字符串，比一串 VectorDrawable 的
- * `pathData` 好读，也不必为「换一个窗口看世界」去改素材。
+ * 存成 `res/raw` 里的纯路径字符串交给 `PathParser`，比一串 VectorDrawable 的
+ * `pathData` 好读，也不必为「换一个视角」去改素材。
  */
 @Composable
 internal fun rememberWorldMap(): Path {
@@ -126,19 +142,12 @@ internal fun rememberWorldMap(): Path {
 }
 
 /**
- * 把底图画进当前范围。
+ * 把陆地画进当前窗口。
  *
- * 路径的坐标系是「经度 + 180 / 90 - 纬度」，也就是一张 360×180 的全图。这里按
- * [frame] 把它平移、缩放到卡片上，超出卡片的部分由卡片的圆角裁剪兜住。
- *
- * 描边宽度要按缩放折算：画布是缩放过的，`1.dp` 写进去会跟着缩成几十分之一。
+ * 路径的坐标系是「经度 + 180 / 90 - 纬度」，也就是一张 360×180 的全图。这里按 [frame]
+ * 把它平移、缩放到卡片上，超出卡片的部分由卡片的圆角裁掉。
  */
-internal fun DrawScope.drawWorldMap(
-    world: Path,
-    frame: GeoFrame,
-    fill: Color,
-    coast: Color,
-) {
+internal fun DrawScope.drawWorldMap(world: Path, frame: GeoFrame, land: Color) {
     val scaleX = size.width / frame.lonSpan
     val scaleY = size.height / frame.latSpan
 
@@ -149,13 +158,7 @@ internal fun DrawScope.drawWorldMap(
         )
         scale(scaleX, scaleY, pivot = Offset.Zero)
     }) {
-        drawPath(world, color = fill)
-        drawPath(
-            world,
-            color = coast,
-            // 半像素级的海岸线：它只是让陆地与海分得开，不该读成一条轮廓线。
-            style = Stroke(width = CoastWidth.toPx() / scaleX),
-        )
+        drawPath(world, color = land)
     }
 }
 
@@ -164,31 +167,3 @@ private const val LongitudeOrigin = 180f
 
 /** 路径坐标的零点：y = 90 - 纬度。 */
 private const val LatitudeOrigin = 90f
-
-/** 只有一两个节点时的最小跨度：再小就只剩一块放大的色块了。 */
-private const val MinLonSpan = 40f
-
-/** 最大经度跨度：再大就转回原点，两头的标记会绕到彼此的边上。 */
-private const val MaxLonSpan = 340f
-
-/** 窗口的南北边界：北到 88°（留一点北极的空）、南到 -58°（底图里没有南极）。 */
-private const val GlobeNorthLimit = 88f
-private const val GlobeSouthLimit = -58f
-
-/**
- * 最大纬度跨度：正好是南北边界的距离。
- *
- * 再大一点，窗口无论如何都会伸出球面 —— 那时不是露白边就是得把边界夹到自相矛盾。
- */
-private const val MaxLatSpan = GlobeNorthLimit - GlobeSouthLimit
-
-/** 默认视角的经度跨度与中心。 */
-private const val DefaultLonSpan = 150f
-private const val DefaultCenterLon = 70f
-private const val DefaultCenterLat = 24f
-
-/** 框住标记时的留白倍数。1.4 = 两侧各留 20%。 */
-private const val FramePadding = 1.4f
-
-/** 海岸线宽度。 */
-private val CoastWidth = 0.6.dp

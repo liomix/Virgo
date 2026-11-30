@@ -92,6 +92,23 @@ internal fun mapMarkersOf(
  * 一片节点铺到十几个地区时，全名会让地图变成一墙标签：`FnF · 香港 · 01` 比 `香港`
  * 宽三倍，而一颗点本来只回答"哪儿有节点"。选中的那颗才需要说清是哪一个。
  */
+/**
+ * 没有选中节点时的视角：所有点的中点。
+ *
+ * 不用「框住所有标记」那一套 —— 地图现在一次只看 70°，框住整个地球的结果是每个大洲
+ * 只剩几十像素。中点至少保证打开这一页时眼前有东西，剩下的靠拖。
+ */
+internal fun overviewCenterOf(markers: List<MapMarker>): GeoPoint {
+    if (markers.isEmpty()) return DefaultOverviewCenter
+
+    val lon = markers.sumOf { it.point.lon.toDouble() } / markers.size
+    val lat = markers.sumOf { it.point.lat.toDouble() } / markers.size
+    return GeoPoint(lon.toFloat(), lat.toFloat())
+}
+
+/** 一个标记都没有时的视角：东亚。这类订阅的节点八成落在这儿。 */
+private val DefaultOverviewCenter = GeoPoint(lon = 114f, lat = 26f)
+
 private fun markerOf(
     node: ProxyNode,
     region: NodeRegion,
