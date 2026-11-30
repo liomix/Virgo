@@ -1,6 +1,7 @@
 package com.liomix.virgo.feature.home
 
 import androidx.compose.runtime.Immutable
+import com.liomix.virgo.data.model.TrafficSpeed
 import com.liomix.virgo.model.TunnelMode
 
 /**
@@ -27,6 +28,8 @@ data class HomeUiState(
     val usage: HomeUsage? = null,
     /** 代理模式：与代理页同一份，见 `ProxyModeStore`。 */
     val mode: TunnelMode = TunnelMode.Rule,
+    /** 此刻的上下行速率；隧道没跑时是 [TrafficSpeed.Idle]。 */
+    val speed: TrafficSpeed = TrafficSpeed.Idle,
 )
 
 /**
@@ -44,12 +47,16 @@ data class HomeNodeInfo(
 /**
  * 用量。
  *
- * 这两个数来自订阅协议（`subscription-userinfo` 响应头）的"已用 / 总量"。
- * 不是"今日使用" —— 那个要按天累计内核的流量，现在还没有这个来源。
+ * [todayUsed] 是"今天用掉多少"：拿订阅的已用当累计器，配上 `DailyUsage` 记下的当日基线
+ * 算出来 —— 所以它是**机场那边的统计**，随刷新订阅更新，不是内核的实时计数。
+ *
+ * [remaining] 是本期还剩多少（`total - used`）。`total == 0` 的订阅是不限量，
+ * 那时 [remaining] 也是 0，界面据此说"不限量"。
  */
 @Immutable
 data class HomeUsage(
-    val used: Long,
-    /** `0` = 不限量。 */
-    val total: Long,
+    val todayUsed: Long,
+    val remaining: Long,
+    /** 有没有配额。不限量的订阅不该显示"还剩 0"。 */
+    val metered: Boolean = true,
 )

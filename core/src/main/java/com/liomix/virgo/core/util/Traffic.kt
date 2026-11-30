@@ -2,6 +2,17 @@ package com.liomix.virgo.core.util
 
 import com.liomix.virgo.core.model.Traffic
 
+/**
+ * 上行字节数（已经按高两位的单位还原成字节）。
+ *
+ * 网关把速率压在 32 位里：高两位是单位（0=B、1=KB、2=MB、3=GB），低 30 位是数值。
+ * 界面要做的是"每秒多少字节"，所以这里给的是还原后的数，而不是那句人话。
+ */
+fun Traffic.uploadBytes(): Long = scaleTraffic(this ushr 32)
+
+/** 下行字节数。同上。 */
+fun Traffic.downloadBytes(): Long = scaleTraffic(this and 0xFFFFFFFF)
+
 fun Traffic.trafficUpload(): String {
     return trafficString(scaleTraffic(this ushr 32))
 }

@@ -87,6 +87,9 @@ import com.airbnb.lottie.model.KeyPath
  *   这种素材应传 `1f` 让它静止在末帧。
  * @param playing 是否正在播放。传 `false` 停在当前帧 —— 想回到首帧就换个 `key` 重建
  *   （「刷新中播放、刷新完回到静止图标」就是这种用法）。
+ * @param progress 可选：由调用方直接给进度（0..1）。传了它就不再内部计时，
+ *   [playing] / [iterations] / [idleProgress] 都不起作用 —— 用于"要自己控制节奏"的场合
+ *   （比如跟着某个状态一遍遍循环）。它的读取发生在绘制阶段，可以是动画状态。
  * @param zoom 画布留白补偿。素材的画布常常比图形大一圈（`add.json` 是 36×36 的画布，
  *   图形只占中间约 16.7），按原样填进 [size] 就会显得小了一号。传 36/16.7 把那圈空白
  *   放大出去，图形才真的占满 [size]；溢出画布的部分会被裁掉 —— 那里本来就是空的。
@@ -105,6 +108,7 @@ fun LottieIcon(
     speed: Float = LottieIconDefaults.Speed,
     iterations: Int = 1,
     playing: Boolean = true,
+    progress: (() -> Float)? = null,
     idleProgress: Float? = null,
     zoom: Float = 1f,
     contentDescription: String? = null,
@@ -133,9 +137,9 @@ fun LottieIcon(
     // 持有状态对象、在 `progress` lambda 里取值，读取才发生在绘制阶段。
     val state = animateLottieCompositionAsState(
         composition = composition,
-        // 两个开关：`started` 是「页面在前台」，`playing` 是「这一帧该不该动」。
-        // 传 `false` 时停在当前帧（例如刷新结束，动画要停下来）。
-        isPlaying = started && playing,
+        // 三个开关：`started` 是「页面在前台」，`playing` 是「这一帧该不该动」，
+        // 而调用方自己给了进度时这里必须停表 —— 两条时间线同时改一个进度只会互相打架。
+        isPlaying = progress == null && started && playing,
         // lottie 内部对非有限值会抛 require，这里兜一下，避免调用方传错直接崩。
         speed = if (speed.isFinite()) speed else LottieIconDefaults.Speed,
         iterations = iterations,
@@ -147,8 +151,10 @@ fun LottieIcon(
     LottieAnimation(
         composition = composition,
         progress = {
-            // 不播时可选固定到某一帧：静止在首帧还是末帧，决定这个图标"长成什么样"。
-            if (!playing && idleProgress != null) idleProgress else state.progress
+            progress?.invoke() ?: run {
+                // 不播时可选固定到某一帧：静止在首帧还是末帧，决定这个图标"长成什么样"。
+                if (!playing && idleProgress != null) idleProgress else state.progress
+            }
         },
         modifier = modifier
             .size(size)

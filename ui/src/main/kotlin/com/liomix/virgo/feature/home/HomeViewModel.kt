@@ -4,12 +4,18 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.liomix.virgo.data.model.Subscription
+import com.liomix.virgo.data.model.TrafficSpeed
 import com.liomix.virgo.data.repository.ProxyRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
 import com.liomix.virgo.data.repository.TunnelRepository
+import com.liomix.virgo.data.repository.TrafficRepository
 import com.liomix.virgo.data.repository.TunnelStart
 import com.liomix.virgo.common.withoutNodePrefix
+import com.liomix.virgo.data.store.DailyUsage
 import com.liomix.virgo.data.store.ProxyModeStore
 import com.liomix.virgo.data.store.UiPreferences
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -21,7 +27,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,6 +52,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val tunnel = TunnelRepository.instance(application)
     private val proxies = ProxyRepository.instance(application)
     private val preferences = UiPreferences.instance(application)
+    private val traffic = TrafficRepository.instance(application)
+    private val dailyUsage = DailyUsage.instance(application)
 
     private val starting = MutableStateFlow(false)
 
@@ -83,6 +93,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         ?.let(proxies::ensureLoaded)
                 }
         }
+
+        // 用量得自己会动。
+        //
+        // 「今日用量 / 本期剩余」本质上是**机场那边的账**，不是本机状态：它能变的唯一契机是
+        // 去问一次订阅地址。而 `refresh` 只读响应头（`subscription-userinfo`）就断开，不是把
+        // 几兆配置拉一遍 —— 所以可以每分钟问一次而不心疼。
+        //
+        // 只在隧道跑着时问：没连上时用量不会变，问了也是白问（还多耗一次网络）。
+        viewModelScope.launch {
+            while (isActive) {
+                if (tunnel.running.value) {
+                    currentSubscription.value
+                        ?.takeIf { System.currentTimeMillis() - it.updatedAt > UsageRefreshMs }
+                        ?.let { subscriptions.refresh(it.id) }
+                }
+                delay(UsageRefreshMs)
+            }
+        }
     }
 
     /**
@@ -98,13 +126,32 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         preferences.stripNodePrefix,
     ) { subscription, stripPrefix -> Current(subscription, stripPrefix) }
 
+    /**
+     * 速率：只在跑起来的时候问，停了就断开 —— 冷流没人收集自然停，
+     * 不会在后台一直轮询。
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val speed: Flow<TrafficSpeed> = tunnel.running.flatMapLatest { running ->
+        if (running) traffic.stream() else flowOf(TrafficSpeed.Idle)
+    }
+
+    /** 运行态三件套合成一个值：`combine` 的类型化重载只到五个。 */
+    private data class Status(
+        val running: Boolean,
+        val starting: Boolean,
+        val speed: TrafficSpeed,
+    )
+
+    private val status: Flow<Status> = combine(tunnel.running, starting, speed) { running, starting, speed ->
+        Status(running, starting, speed)
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
-        tunnel.running,
-        starting,
+        status,
         current,
         proxies.snapshots,
         ProxyModeStore.mode,
-    ) { running, starting, current, snapshots, mode ->
+    ) { status, current, snapshots, mode ->
         val subscription = current.subscription
         val snapshot = subscription?.let { snapshots[it.id] }
 
@@ -113,16 +160,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val nodeName = subscription?.selectedNode ?: snapshot?.nodes?.firstOrNull()?.name
 
         HomeUiState(
-            running = running,
-            starting = starting,
+            running = status.running,
+            starting = status.starting,
             mode = mode,
+            speed = status.speed,
             node = nodeName?.let { name ->
                 HomeNodeInfo(
                     name = if (current.stripPrefix) name.withoutNodePrefix() else name,
                     delay = snapshot?.delays?.get(name),
                 )
             },
-            usage = subscription?.traffic?.let { HomeUsage(used = it.used, total = it.total) },
+            usage = subscription?.traffic?.let { traffic ->
+                HomeUsage(
+                    // 今日用量按订阅的累计值做差，见 DailyUsage。
+                    todayUsed = dailyUsage.todayUsed(subscription.id, traffic.used),
+                    remaining = traffic.remaining,
+                    metered = traffic.hasQuota,
+                )
+            },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -185,5 +240,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         /** 拉服务之后等它自己报"跑起来了"的上限。 */
         const val StartTimeoutMs = 10_000L
+
+        /**
+         * 用量刷新间隔。
+         *
+         * 一分钟：机场那边的用量本来也不是秒级更新的，问得再勤只是多几次空手而归；
+         * 而一分钟足够让用户"看了一眼，数字在动"。
+         */
+        const val UsageRefreshMs = 60_000L
     }
 }

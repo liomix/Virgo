@@ -38,28 +38,31 @@ import com.liomix.virgo.designsystem.VirgoTheme
  * 读数时先看数（`36.53`），单位只是量纲。把单位降一档、贴着数字的基线放，数字才能在
  * 一百多 dp 宽的卡里放到足够大 —— 整串 `36.53GB` 同字号的话，要么挤，要么小。
  *
- * @param used 已用（字节）
- * @param total 总量（字节）；`0` = 不限量
+ * @param todayUsed 今日用量（字节）
+ * @param remaining 本期剩余（字节）
+ * @param metered 有没有配额；不限量的订阅剩余那一格说"不限量"
  */
 @Composable
 fun UsageCard(
-    used: Long,
-    total: Long,
+    todayUsed: Long,
+    remaining: Long,
     modifier: Modifier = Modifier,
+    metered: Boolean = true,
 ) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         UsageTile(
-            label = "已用",
-            value = formatBytes(used),
+            label = "今日用量",
+            // 两位小数：这两个数是"看着它变"的，一位小数在 GB 量级下要跑掉 100MB 才动一格。
+            value = formatBytes(todayUsed, decimals = 2),
             modifier = Modifier.weight(1f),
         )
         UsageTile(
-            label = "总用量",
-            // 不限量的订阅 `total` 是 0：说"0B"会让人以为没流量了。
-            value = if (total > 0) formatBytes(total) else "不限量",
+            label = "本期剩余",
+            // 不限量的订阅没有"剩余"可言：说"0B"会让人以为流量用完了。
+            value = if (metered) formatBytes(remaining, decimals = 2) else "不限量",
             modifier = Modifier.weight(1f),
         )
     }
@@ -138,8 +141,8 @@ private val UsageMarkHeight: Dp = 14.dp
 private fun UsageCardPreview() {
     VirgoTheme {
         UsageCard(
-            used = 3L shl 30,
-            total = 253L shl 30,
+            todayUsed = 13L shl 27,
+            remaining = 107L shl 30,
             modifier = Modifier.padding(Space.lg),
         )
     }

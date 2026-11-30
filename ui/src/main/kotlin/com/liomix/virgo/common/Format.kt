@@ -17,10 +17,13 @@ import java.util.Locale
 /**
  * 字节 → 人类可读。
  *
- * 整数不带小数点：`200 GB` 比 `200.0 GB` 干净。小数只保留一位 —— 用量这种东西
- * 差 0.1GB 对用户没有意义，多一位只是噪音。
+ * 整数不带小数点：`200 GB` 比 `200.0 GB` 干净。小数默认留一位 —— 列表里差 0.1GB
+ * 对用户没有意义，多一位只是噪音。
+ *
+ * @param decimals 小数位数。默认 1；首页的用量卡传 2 —— 那里是"看着它减下去"的数，
+ *   107GB 的余量下，一位小数意味着要跑掉 100MB 才动一格，看起来就像根本没在变。
  */
-internal fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long, decimals: Int = 1): String {
     if (bytes <= 0L) return "0B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB", "PB")
     var value = bytes.toDouble()
@@ -29,11 +32,12 @@ internal fun formatBytes(bytes: Long): String {
         value /= 1024
         unit++
     }
-    val rounded = (value * 10).toLong() / 10.0
+    val factor = if (decimals.coerceIn(0, 3) == 0) 1.0 else Math.pow(10.0, decimals.coerceIn(0, 3).toDouble())
+    val rounded = kotlin.math.round(value * factor) / factor
     return if (rounded % 1.0 == 0.0) {
         "${rounded.toLong()}${units[unit]}"
     } else {
-        String.format(Locale.US, "%.1f%s", rounded, units[unit])
+        String.format(Locale.US, "%.${decimals.coerceIn(1, 3)}f%s", rounded, units[unit])
     }
 }
 

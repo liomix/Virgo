@@ -63,12 +63,17 @@ fun HomeScreen(
                     nodeName = node.name,
                     delay = node.delay,
                     mode = state.mode,
+                    speed = state.speed,
                 )
                 Spacer(Modifier.height(Space.sm))
             }
 
             state.usage?.let { usage ->
-                UsageCard(used = usage.used, total = usage.total)
+                UsageCard(
+                    todayUsed = usage.todayUsed,
+                    remaining = usage.remaining,
+                    metered = usage.metered,
+                )
             }
 
             Spacer(Modifier.weight(1f))
@@ -101,7 +106,7 @@ private fun HomeScreenPreview() {
                 running = true,
                 mode = TunnelMode.Rule,
                 node = HomeNodeInfo(name = "香港 01", delay = 10),
-                usage = HomeUsage(used = 3L shl 30, total = 253L shl 30),
+                usage = HomeUsage(todayUsed = 13L shl 27, remaining = 107L shl 30),
             ),
             onToggleRunning = {},
         )
