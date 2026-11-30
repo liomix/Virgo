@@ -10,7 +10,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -20,7 +19,6 @@ import com.liomix.virgo.component.Card
 import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.Space
-import com.liomix.virgo.designsystem.VirgoTheme
 
 /**
  * 一个节点：左边名字，右边延迟。
@@ -83,7 +81,7 @@ fun NodeCard(
                 text = delayLabel(node.delay),
                 // 比名字大一档：这一行里它是"要比较的那个数"，扫列表时先看的就是它。
                 style = MaterialTheme.typography.titleMedium,
-                color = delayColor(node.delay),
+                color = delayToneOf(node.delay).color(),
                 maxLines = 1,
                 textAlign = TextAlign.Center,
                 // 固定宽度的槽位 + 居中：2 位数与 4 位数在同一个位置对齐，扫一列时不必
@@ -97,30 +95,8 @@ fun NodeCard(
 /** 有数字就报数字，没有就一条短横线 —— 空着会让人以为是漏画了。 */
 internal fun delayLabel(delay: Int?): String = if (delay != null && delay > 0) "$delay" else "—"
 
-/**
- * 延迟的颜色：快 / 中 / 慢 / 未知，四档用四个语义色，不跟主题色相走。
- *
- * 地图上的小圆点与卡片上的数字取的是同一份 —— 同一个节点在两处不该是两种颜色。
- */
-@Composable
-internal fun delayColor(delay: Int?): Color {
-    val semantic = VirgoTheme.colors
-    return when {
-        delay == null || delay <= 0 -> MaterialTheme.colorScheme.onSurfaceVariant
-        delay <= NodeCardDefaults.FastDelayMs -> semantic.running
-        delay <= NodeCardDefaults.SlowDelayMs -> semantic.download
-        else -> semantic.warning
-    }
-}
-
 /** [NodeCard] 的默认规格。 */
 object NodeCardDefaults {
-    /** 200ms 以内算"快"：日常刷网页的体感分界差不多在这里。 */
-    const val FastDelayMs = 200
-
-    /** 500ms 以内还能用；再慢就是"连得上但不想用"。 */
-    const val SlowDelayMs = 500
-
     /** 延迟槽位宽度：四位数（9999ms）刚好放得下。 */
     val DelaySlotWidth = 40.dp
 }
