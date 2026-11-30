@@ -8,7 +8,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liomix.virgo.common.rememberShaker
 import com.liomix.virgo.component.rememberToast
+import com.liomix.virgo.designsystem.Haptic
 
 /**
  * 首页的入口：状态、事件、以及"VPN 授权窗"这一件只有 Activity 能做的事。
@@ -21,6 +23,8 @@ import com.liomix.virgo.component.rememberToast
 fun HomeRoute(viewModel: HomeViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val toast = rememberToast()
+    // 换模式的那一下震动：与代理页同一个手感，放在接线层 —— ViewModel 不必知道有触感这回事。
+    val shaker = rememberShaker()
 
     val consent = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -39,6 +43,9 @@ fun HomeRoute(viewModel: HomeViewModel = viewModel()) {
     HomeScreen(
         state = state,
         onToggleRunning = viewModel::toggle,
-        onChangeMode = viewModel::changeMode,
+        onChangeMode = { mode ->
+            shaker.shake(Haptic.Soft)
+            viewModel.changeMode(mode)
+        },
     )
 }

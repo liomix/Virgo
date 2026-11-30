@@ -33,7 +33,11 @@ fun ProxyRoute(viewModel: ProxyViewModel = viewModel()) {
 
     val actions = remember(viewModel, shaker) {
         ProxyActions(
-            changeMode = viewModel::changeMode,
+            changeMode = { next ->
+                // 与切节点同一个手感：这一下是"收到了"，结果由随后那句 toast 交代。
+                shaker.shake(Haptic.Soft)
+                viewModel.changeMode(next)
+            },
             changeSort = viewModel::changeSort,
             selectNode = { name ->
                 shaker.shake(Haptic.Soft)

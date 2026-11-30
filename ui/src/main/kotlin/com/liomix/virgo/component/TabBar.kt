@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.airbnb.lottie.compose.LottieConstants
+import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.Space
 import kotlin.math.max
 import kotlin.math.min
@@ -253,53 +253,30 @@ private fun PlainTab(item: TabBarItem, selected: Boolean) {
 }
 
 /**
- * 强调项：实心圆。
+ * 强调项：一枚跟着主题色走的玻璃圆盘（见 [AccentBadge]）。
  *
- * 圆底取 `onSurface`（日间近黑、夜间近白），图标取 `surface` —— 任一主题下两者互为反色，
- * 不需要判断日夜。选中时图标换主色，并加一圈同色细环：形状不动，状态可读。
+ * 以前这里是「实心圆 + 单色图标」，能读，但只是把一档填充色换掉。现在这一枚有自己的
+ * 光：亮环、镜面、外发光各一层，主题色相一变，整枚宝石跟着变色。
+ *
+ * 选中与未选中的差别交给 [AccentBadge] 的 `active`：未选中整体压暗、光晕熄灭，
+ * 选中时亮起来并让图标持续循环 —— 状态靠"亮/暗"，不靠换色。
  */
 @Composable
 private fun EmphasisIcon(item: TabBarItem, selected: Boolean) {
-    // 强调项必须带图标：圆里没有别的东西可放。纯文字项走不到这条分支（调用方按 emphasized 分流），
+    // 强调项必须带图标：圆盘里没有别的东西可放。纯文字项走不到这条分支（调用方按 emphasized 分流），
     // 这里直接不画，比在圆里塞一段文字更像"坏了"要好。
     val iconRes = item.iconRes ?: return
 
-    val circleColor = MaterialTheme.colorScheme.onSurface
-    val iconColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        label = "tabEmphasisIcon",
-    )
-    val ringColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            Color.Transparent
-        },
-        label = "tabEmphasisRing",
-    )
-
-    Box(
-        modifier = Modifier
-            .size(TabBarDefaults.EmphasisSize)
-            .clip(CircleShape)
-            .background(circleColor)
-            .then(
-                if (ringColor.alpha > 0.01f) {
-                    Modifier.border(2.dp, ringColor, CircleShape)
-                } else {
-                    Modifier
-                },
-            ),
-        contentAlignment = Alignment.Center,
+    AccentBadge(
+        size = TabBarDefaults.EmphasisSize,
+        // 色相来自外观设置：宝石与整页的主题色是同一个数，换主题色时它一起变。
+        hue = LocalAppearance.current.appearance.hue,
+        active = selected,
     ) {
         LottieIcon(
             rawRes = iconRes,
             size = item.iconSize ?: TabBarDefaults.EmphasisIconSize,
-            tint = iconColor,
+            tint = AccentBadgeDefaults.IconTint,
             // 强调项是入口：选中时一直循环。
             iterations = LottieConstants.IterateForever,
             playing = selected,
@@ -320,7 +297,7 @@ object TabBarDefaults {
     /** 强调项的圆直径：比栏高矮 18dp，上下各留 9dp，像嵌在胶囊里而不是撑破它。 */
     val EmphasisSize: Dp = 46.dp
 
-    /** 强调项圆内的图标边长：30dp。圆的直径没变，图标占得更满才压得住那枚黑底。 */
+    /** 强调项圆内的图标边长：30dp。圆的直径没变，图标占得更满才压得住那圈底色。 */
     val EmphasisIconSize: Dp = 30.dp
 
     /**

@@ -147,7 +147,7 @@ private fun Neutral(lightness: Float): Color = oklch(lightness = lightness, chro
  * 硬钳会把色相掰向红或黑（琥珀钳成砖红）。减饱和只掉浓度，色相仍然是对的 ——
  * 这也是 CSS 在 oklch 上自动做的色域映射。
  */
-private fun oklch(lightness: Float, chroma: Float, hue: Float): Color {
+internal fun oklch(lightness: Float, chroma: Float, hue: Float): Color {
     val straight = lab(lightness, chroma, hue)
     if (straight.inSrgb()) return straight.toColor()
 
