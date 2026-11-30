@@ -227,7 +227,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         val up = withTimeoutOrNull(StartTimeoutMs) {
                             tunnel.running.first { it }
                         }
-                        if (up == null) _messages.emit("启动没有成功，看通知栏里的原因")
+                        if (up == null) {
+                            _messages.emit("启动没有成功，看通知栏里的原因")
+                        } else {
+                            // 内核起好了，才轮到"用哪个节点"这一步：配置里那份默认选择
+                            // 是机场定的，不一定是用户在这台机器上选的那个。
+                            subscription.selectedNode?.let { tunnel.applyNodeSelection(it) }
+                        }
                     }
                     is TunnelStart.NeedsPermission -> _consent.emit(result.intent)
                     is TunnelStart.Failed -> _messages.emit(result.message)

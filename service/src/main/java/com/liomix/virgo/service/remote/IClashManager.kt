@@ -15,6 +15,15 @@ interface IClashManager {
 
     fun patchSelector(group: String, name: String): Boolean
 
+    /**
+     * 让所有包含 [name] 的可选组都切到这个节点。
+     *
+     * 一个节点常常同时挂在「节点选择」和「全局」两个组下；只改一个，切到全局模式就又走回旧节点。
+     *
+     * @return 至少有一个组接受了
+     */
+    fun selectNode(name: String): Boolean
+
     suspend fun healthCheck(group: String)
     suspend fun updateProvider(type: Provider.Type, name: String)
 

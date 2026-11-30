@@ -58,6 +58,18 @@ class ClashManager(private val context: Context) : IClashManager,
         }
     }
 
+    override fun selectNode(name: String): Boolean {
+        val groups = runCatching { Clash.queryGroupNames(true) }.getOrDefault(emptyList())
+        var applied = false
+        for (group in groups) {
+            val detail = runCatching { Clash.queryGroup(group, ProxySort.Default) }.getOrNull() ?: continue
+            if (detail.proxies.none { it.name == name }) continue
+            // patchSelector 顺手把这次选择写进 Selection 表 —— 下次载配置会自动应用。
+            applied = patchSelector(group, name) || applied
+        }
+        return applied
+    }
+
     override fun patchOverride(slot: Clash.OverrideSlot, configuration: ConfigurationOverride) {
         Clash.patchOverride(slot, configuration)
 

@@ -7,6 +7,7 @@ import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
 import com.liomix.virgo.data.repository.ActiveNodeWatcher
 import com.liomix.virgo.data.repository.ProxyRepository
+import com.liomix.virgo.data.repository.TunnelRepository
 import com.liomix.virgo.data.repository.SubscriptionRepository
 import com.liomix.virgo.data.store.ProxyModeStore
 import com.liomix.virgo.data.store.UiPreferences
@@ -41,6 +42,7 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val subscriptions = SubscriptionRepository.instance(application)
     private val proxies = ProxyRepository.instance(application)
+    private val tunnel = TunnelRepository.instance(application)
     private val preferences = UiPreferences.instance(application)
 
     // 模式与首页共用同一份：两个页面各持一个 StateFlow 的话，切了模式回首页还是旧值。
@@ -132,7 +134,12 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun selectNode(name: String) {
         val subscription = currentSubscription.value ?: return
-        viewModelScope.launch { subscriptions.selectNode(subscription.id, name) }
+        viewModelScope.launch {
+            // 先落盘（下次启动用它），再推给内核（正在跑就即时切）。
+            subscriptions.selectNode(subscription.id, name)
+            // 没跑就不要推：内核没起来时 patch 一定失败，而下次启动会自动带上这个选择。
+            if (tunnel.running.value) tunnel.applyNodeSelection(name)
+        }
     }
 
     /** 重新读一次配置（错误页上的"重试"）。 */

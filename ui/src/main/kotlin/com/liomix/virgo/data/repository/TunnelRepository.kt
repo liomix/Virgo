@@ -145,6 +145,27 @@ class TunnelRepository private constructor(context: Context) {
     }
 
     /**
+     * 把"用哪个节点"推给内核。
+     *
+     * ## 为什么必须推
+     *
+     * 以前 `selectNode` 只把选择写进订阅（本地），内核那边**一次都没被通知过** ——
+     * 于是界面写着"香港"，流量实际走的还是配置里的默认节点（机场常把它设成某台落地机）。
+     * 检测页之所以能看出"台湾"，是因为它查的是出口 IP，而出口 IP 只认内核。
+     *
+     * ## 为什么这段逻辑在后台
+     *
+     * 节点属于哪个组，只有内核知道（配置里 `proxy-groups` 的 `name`）。UI 模块连 core 的
+     * 类型都看不到，也不该知道"代理组"这种东西 —— 它只会说"用这个节点"。
+     * 找组、逐个 patch、把选择写进 Selection 表，全在 :background 里做。
+     *
+     * @return 内核是否接受了这次切换（接住就是即时生效，不用重连）
+     */
+    suspend fun applyNodeSelection(nodeName: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching { remote().clash().selectNode(nodeName) }.getOrDefault(false)
+    }
+
+    /**
      * 让这条订阅成为后台的活动配置。
      *
      * 按 `source`（订阅地址 / `content://`）认配置：同一条订阅反复启停只在第一次导入，
