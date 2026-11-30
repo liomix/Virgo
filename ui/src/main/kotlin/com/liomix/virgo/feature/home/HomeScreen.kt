@@ -40,11 +40,13 @@ import com.liomix.virgo.model.TunnelMode
  *
  * @param state 运行状态、当前节点、用量、模式
  * @param onToggleRunning 按下主按钮：运行中就停止，否则启动
+ * @param onChangeMode 在节点卡的「模式」下拉里选了另一档
  */
 @Composable
 fun HomeScreen(
     state: HomeUiState,
     onToggleRunning: () -> Unit,
+    onChangeMode: (TunnelMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BaseScreenLayout(modifier = modifier) {
@@ -63,6 +65,7 @@ fun HomeScreen(
                     nodeName = node.name,
                     delay = node.delay,
                     mode = state.mode,
+                    onChangeMode = onChangeMode,
                     speed = state.speed,
                 )
                 Spacer(Modifier.height(Space.sm))
@@ -109,6 +112,7 @@ private fun HomeScreenPreview() {
                 usage = HomeUsage(todayUsed = 13L shl 27, remaining = 107L shl 30),
             ),
             onToggleRunning = {},
+            onChangeMode = {},
         )
     }
 }
@@ -116,5 +120,7 @@ private fun HomeScreenPreview() {
 @Preview(showBackground = true, backgroundColor = 0xFFFBF8FF)
 @Composable
 private fun HomeScreenEmptyPreview() {
-    VirgoTheme { HomeScreen(state = HomeUiState(), onToggleRunning = {}) }
+    VirgoTheme {
+        HomeScreen(state = HomeUiState(), onToggleRunning = {}, onChangeMode = {})
+    }
 }

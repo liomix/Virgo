@@ -3,6 +3,7 @@ package com.liomix.virgo.feature.proxy
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.liomix.virgo.common.switchMode
 import com.liomix.virgo.data.model.ProxyNode
 import com.liomix.virgo.data.model.Subscription
 import com.liomix.virgo.data.repository.ActiveNodeWatcher
@@ -14,8 +15,11 @@ import com.liomix.virgo.data.store.UiPreferences
 import com.liomix.virgo.model.ProxySort
 import com.liomix.virgo.model.TunnelMode
 import com.liomix.virgo.model.sortedFor
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -68,6 +72,10 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
             started = SharingStarted.Eagerly,
             initialValue = subscriptions.items.value.firstOrNull(),
         )
+
+    /** 说完就该消失的一句话（切了模式、切换没成功…）。接线层收集它去弹 toast。 */
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 2)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     /** 这一片节点里，哪些订阅已经"静默补测"过一遍了。 */
     private val autoTested = mutableSetOf<String>()
@@ -187,17 +195,17 @@ class ProxyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 切隧道模式。
+     * 切隧道模式（规则栏）。
      *
-     * 现在只改页面上的那一格：真正的模式要过内核（`patchMode`），而 UI 还没接服务层。
-     * 接上之后这里改成"先请求、成功后由内核推回来的状态覆盖"，而不是本地直接改 ——
-     * 否则会出现"界面上写着全局，实际还在走规则"。
+     * 与首页那张卡上的「模式」下拉走同一个 [switchMode]：跑着时先推内核、接住了才改界面，
+     * 没跑时只记下来等下次启动。切换结果会从 [messages] 说一句 —— 模式改的是配置，
+     * 后台要重载一次，不给一句话，用户按完看不出发生了什么。
      */
     fun changeMode(next: TunnelMode) {
-        ProxyModeStore.set(next)
-        // 跑着才推：没跑时改了也没有意义，下次启动会把当前模式一并带上去。
-        // 模式是配置的一部分，所以后台会重载一次，几百毫秒后新连接才按新模式走。
-        if (tunnel.running.value) viewModelScope.launch { tunnel.applyMode(next) }
+        if (next == ProxyModeStore.mode.value) return
+        viewModelScope.launch {
+            _messages.emit(switchMode(next, tunnel))
+        }
     }
 
     /** 换排序。纯显示顺序，不落盘、不发请求。 */

@@ -15,10 +15,12 @@ import com.liomix.virgo.data.repository.SubscriptionRepository
 import com.liomix.virgo.data.repository.TunnelRepository
 import com.liomix.virgo.data.repository.TrafficRepository
 import com.liomix.virgo.data.repository.TunnelStart
+import com.liomix.virgo.common.switchMode
 import com.liomix.virgo.common.withoutNodePrefix
 import com.liomix.virgo.data.store.DailyUsage
 import com.liomix.virgo.data.store.ProxyModeStore
 import com.liomix.virgo.data.store.UiPreferences
+import com.liomix.virgo.model.TunnelMode
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -197,6 +199,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         start()
+    }
+
+    /**
+     * 换分流模式（首页那张卡上的「模式」下拉）。
+     *
+     * 与代理页的规则栏走的是同一个 [switchMode]：动作、判定、文案都只有一份。
+     * 已经是这一档就不动 —— 否则每点一次都会弹一句"已切换到…"，像是又切了一回。
+     */
+    fun changeMode(next: TunnelMode) {
+        if (next == ProxyModeStore.mode.value) return
+        viewModelScope.launch {
+            _messages.emit(switchMode(next, tunnel))
+        }
     }
 
     /** 授权窗的结果。拒绝了就停在"未启动"，并说一句为什么。 */

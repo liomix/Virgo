@@ -24,22 +24,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.liomix.virgo.component.Card
 import com.liomix.virgo.component.HueSlider
-import com.liomix.virgo.feature.settings.component.ProgressBar
-import com.liomix.virgo.designsystem.Appearance
 import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.Space
 import com.liomix.virgo.designsystem.ThemeMode
-import com.liomix.virgo.designsystem.defaultBackdrop
 import com.liomix.virgo.designsystem.VirgoTheme
+import com.liomix.virgo.designsystem.defaultBackdrop
 import com.liomix.virgo.layout.BaseScreenList
 import com.liomix.virgo.shell.TopBar
-import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 /**
- * 主题设置：设置页的二级页面。三张卡，从上到下就是「长什么样 → 什么底 → 有多透」。
+ * 主题色与背景：设置页的二级页面。两张卡，从上到下就是「什么色 → 什么底」。
  *
  * 页面**不持有**任何外观状态，只读 [LocalAppearance] 并提交改动 —— 换主题色改的是整棵树，
  * 状态必须活在它上面（见 `VirgoApp`）。所以这里没有 ViewModel：多一个持有者，
@@ -48,7 +46,7 @@ import kotlin.math.roundToInt
  * 顶栏由本页自己放进 `header` 插槽：布局层不认识顶栏，这一页要，别的顶级页面不要。
  */
 @Composable
-fun ThemeScreen(
+fun AppearanceScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -57,7 +55,7 @@ fun ThemeScreen(
 
     BaseScreenList(
         modifier = modifier,
-        header = { TopBar(title = "主题", onBackClick = onBackClick) },
+        header = { TopBar(title = "主题色与背景", onBackClick = onBackClick) },
     ) {
         item {
             Card {
@@ -111,52 +109,6 @@ fun ThemeScreen(
                 )
             }
         }
-
-        item {
-            Card {
-                SectionTitle("透明度")
-                Spacer(Modifier.height(Space.sm))
-                TransparencyRow(
-                    label = "卡片",
-                    alpha = appearance.cardAlpha,
-                    onChange = { alpha -> state.update { it.copy(cardAlpha = alpha) } },
-                )
-                TransparencyRow(
-                    label = "导航栏",
-                    alpha = appearance.barAlpha,
-                    onChange = { alpha -> state.update { it.copy(barAlpha = alpha) } },
-                )
-            }
-        }
-    }
-}
-
-/**
- * 一行透明度。
- *
- * 界面上的「透明度」与状态里存的「不透明度」互为倒数，换算只发生在这里 ——
- * 渲染侧一律按 alpha 取值，不需要各自再反一次。
- */
-@Composable
-private fun TransparencyRow(
-    label: String,
-    alpha: Float,
-    onChange: (Float) -> Unit,
-) {
-    val transparency = 1f - alpha
-    Column {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        ProgressBar(
-            value = transparency,
-            onValueChange = { onChange(1f - it) },
-            label = "${(transparency * 100).roundToInt()}%",
-            valueRange = 0f..Appearance.MaxTransparency,
-            contentDescription = label,
-        )
     }
 }
 
@@ -255,8 +207,8 @@ private val ThemeMode.label: String
 
 @Preview(showBackground = true, backgroundColor = 0xFFFBF8FF)
 @Composable
-private fun ThemeScreenPreview() {
+private fun AppearanceScreenPreview() {
     VirgoTheme {
-        ThemeScreen(onBackClick = {})
+        AppearanceScreen(onBackClick = {})
     }
 }

@@ -39,5 +39,6 @@ fun HomeRoute(viewModel: HomeViewModel = viewModel()) {
     HomeScreen(
         state = state,
         onToggleRunning = viewModel::toggle,
+        onChangeMode = viewModel::changeMode,
     )
 }

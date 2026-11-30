@@ -10,4 +10,10 @@ package com.liomix.virgo.navigation
  * 不引导航库、不写路由字符串：一层深度、单向进出，导航图只会是这份枚举的另一种写法。
  * 等真出现「二级页里再进三级页」或深链，再换成真正的 NavHost 才有意义。
  */
-enum class SecondaryPage { Theme }
+enum class SecondaryPage {
+    /** 主题色与背景：色相、深浅、页面底色。 */
+    Appearance,
+
+    /** 组件透明度：卡片与导航栏各有多透。 */
+    Transparency,
+}

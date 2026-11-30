@@ -19,7 +19,8 @@ import com.liomix.virgo.component.LocalToast
 import com.liomix.virgo.component.ToastHost
 import com.liomix.virgo.component.rememberToastState
 import com.liomix.virgo.designsystem.Motion
-import com.liomix.virgo.feature.settings.theme.ThemeScreen
+import com.liomix.virgo.feature.settings.theme.AppearanceScreen
+import com.liomix.virgo.feature.settings.theme.TransparencyScreen
 import com.liomix.virgo.navigation.SecondaryPage
 import com.liomix.virgo.navigation.TopLevelPager
 
@@ -76,6 +77,7 @@ fun VirgoShell() {
 @Composable
 private fun SecondaryPageContent(page: SecondaryPage, onClose: () -> Unit) {
     when (page) {
-        SecondaryPage.Theme -> ThemeScreen(onBackClick = onClose)
+        SecondaryPage.Appearance -> AppearanceScreen(onBackClick = onClose)
+        SecondaryPage.Transparency -> TransparencyScreen(onBackClick = onClose)
     }
 }

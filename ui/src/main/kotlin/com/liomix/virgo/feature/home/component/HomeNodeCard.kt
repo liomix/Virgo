@@ -1,5 +1,6 @@
 package com.liomix.virgo.feature.home.component
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,13 +9,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -47,14 +60,16 @@ import com.liomix.virgo.model.TunnelMode
  *
  * @param nodeName 节点名（已按设置过滤过前缀）
  * @param delay 延迟（毫秒）；`null` = 还没测过，显示一条短横线
- * @param mode 代理模式，显示成「规则模式 / 全局模式 / 直连模式」
+ * @param mode 代理模式，显示成「规则模式 / 全局模式 / 直连模式」；点它就能换（见 [ModeSelector]）
  * @param speed 此刻的上下行速率；没在跑时是 [TrafficSpeed.Idle]
+ * @param onChangeMode 在「模式」那一格选了另一档
  */
 @Composable
 fun HomeNodeCard(
     nodeName: String,
     delay: Int?,
     mode: TunnelMode,
+    onChangeMode: (TunnelMode) -> Unit,
     modifier: Modifier = Modifier,
     speed: TrafficSpeed = TrafficSpeed.Idle,
 ) {
@@ -102,12 +117,71 @@ fun HomeNodeCard(
             }
 
             Reading(label = "模式", modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${mode.label}模式",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                ModeSelector(mode = mode, onChange = onChangeMode)
+            }
+        }
+    }
+}
+
+/**
+ * 「模式」那一格：一个下拉，选了就换。
+ *
+ * 为什么不用「点一下换下一档」的循环按钮：三档循环没有可预期性 —— 想从规则跳到直连得点两下，
+ * 中间还得先经过全局。下拉把三档一次摆出来，选哪档就是哪档。
+ *
+ * 箭头是必须的：一列静止的读数里，只有它带箭头才读得出"这一格能按"。
+ */
+@Composable
+private fun ModeSelector(mode: TunnelMode, onChange: (TunnelMode) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.small)
+                .clickable(onClickLabel = "选择模式") { expanded = true }
+                .padding(start = Space.sm, end = Space.xxs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${mode.label}模式",
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                // 三列等宽，这一列最窄；`fill = false` 让字短时不被硬撑满，
+                // 长了也还有位置缩、缩不下来就省略。
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(
+                imageVector = Icons.Filled.ArrowDropDown,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(ModeChevronSize),
+            )
+        }
+
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            TunnelMode.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text("${option.label}模式") },
+                    onClick = {
+                        expanded = false
+                        // 同一档就不必走一趟内核，也不必弹一句"已切换到…"。
+                        if (option != mode) onChange(option)
+                    },
+                    trailingIcon = if (option == mode) {
+                        {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                            )
+                        }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -170,6 +244,9 @@ private fun SpeedValue(speed: TrafficSpeed) {
 /** 分隔线的浓度：够分上下两段，又不至于把卡片切成两块。 */
 private const val DividerAlpha = 0.6f
 
+/** 下拉箭头：比文字小一档，够看出能按，又不至于把那一列挤窄。 */
+private val ModeChevronSize = 18.dp
+
 /** 数值区的高度：与 `titleMedium` 的行高一致，三列的基线才对得齐。 */
 private val ValueHeight = 24.dp
 
@@ -181,6 +258,7 @@ private fun HomeNodeCardPreview() {
             nodeName = "香港 01",
             delay = 10,
             mode = TunnelMode.Rule,
+            onChangeMode = {},
             speed = TrafficSpeed(upload = 12 * 1024, download = 340 * 1024),
             modifier = Modifier.padding(Space.lg),
         )
@@ -195,6 +273,7 @@ private fun HomeNodeCardIdlePreview() {
             nodeName = "香港 01",
             delay = null,
             mode = TunnelMode.Rule,
+            onChangeMode = {},
             modifier = Modifier.padding(Space.lg),
         )
     }
