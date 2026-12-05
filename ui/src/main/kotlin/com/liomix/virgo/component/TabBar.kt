@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.airbnb.lottie.compose.LottieConstants
 import com.liomix.virgo.designsystem.LocalAppearance
 import com.liomix.virgo.designsystem.Space
 import kotlin.math.max
@@ -53,7 +52,7 @@ import kotlin.math.min
  * @param label 文字标签；[emphasized] 为 true 时这段文字不显示，只留作可访问描述。
  * @param iconRes lottie 资源（`res/raw/` 里的 json）。`null` = 纯文字项（顶栏的模式切换用它）：
  *   没有图标的槽位要整块去掉，否则文字会被顶到栏底，与有图标的那一栏对不齐。
- * @param emphasized 强调项：渲染成一枚实心圆，且**持续循环播放**。底部导航的「首页」是这一档。
+ * @param emphasized 强调项：渲染成一枚主题色玻璃圆盘（见 [AccentBadge]）。底部导航的「首页」是这一档。
  *   必须是带图标的项，纯文字项没有可放进圆里的东西。
  * @param iconSize 覆盖默认图标尺寸。不同素材的画板留白不一样，用同一个值套所有图标会出现
  *   「数值一样大、看着不一样大」；哪个偏小就单独调它。
@@ -85,9 +84,8 @@ data class TabBarItem(
  *
  * ## 播放节奏
  *
- * - 强调项：选中时无限循环 —— 它是入口，动效本身就是存在感；
- * - 其余项：选中时**只播一次**（`iterations = 1`），停在末帧。换页反馈一次就够；
- *   五个图标一起循环会让底栏每帧重绘，还会连带触发毛玻璃的整屏采集。
+ * 五项一致：选中时**只播一次**（`iterations = 1`），停在末帧。换页反馈一次就够；
+ * 一直循环的图标盯着看会累，还会让底栏每帧重绘、连带触发毛玻璃的整屏采集。
  *
  * @param selectedIndex 当前选中下标；组件不自己存选中态
  * @param onSelect 点击某项时回调下标
@@ -190,6 +188,27 @@ fun TabBar(
     }
 }
 
+/**
+ * 「被选中时重播一遍」。
+ *
+ * 两个值配合使用：`epoch` 当播放器的 key（每次被选中就重建一次，从第 0 帧重新播），
+ * `started` 一旦为 true 就不再回落 —— 切走时那一遍要播完，而不是冻在半路。
+ *
+ * 五项共用这一份：底栏的图标是同一种"换页反馈一次就够"，强调项也没有理由比别的项更闹。
+ */
+@Composable
+private fun rememberReplayOnSelect(selected: Boolean): Pair<Boolean, Int> {
+    var started by remember { mutableStateOf(false) }
+    var epoch by remember { mutableIntStateOf(0) }
+    LaunchedEffect(selected) {
+        if (selected) {
+            started = true
+            epoch += 1
+        }
+    }
+    return started to epoch
+}
+
 @Composable
 private fun PlainTab(item: TabBarItem, selected: Boolean) {
     val tint by animateColorAsState(
@@ -201,17 +220,7 @@ private fun PlainTab(item: TabBarItem, selected: Boolean) {
         label = "tabTint",
     )
 
-    // 起播标记与"第几次起播"是两件事：
-    // - `started` 一旦为 true 就不再回落 —— 切走时动画要继续播完，而不是冻在半路；
-    // - `epoch` 每次被选中都 +1，用它做 key 让这一项的播放器重建、从第 0 帧重新播。
-    var started by remember { mutableStateOf(false) }
-    var epoch by remember { mutableIntStateOf(0) }
-    LaunchedEffect(selected) {
-        if (selected) {
-            started = true
-            epoch += 1
-        }
-    }
+    val (started, epoch) = rememberReplayOnSelect(selected)
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         val iconRes = item.iconRes
@@ -267,22 +276,27 @@ private fun EmphasisIcon(item: TabBarItem, selected: Boolean) {
     // 这里直接不画，比在圆里塞一段文字更像"坏了"要好。
     val iconRes = item.iconRes ?: return
 
+    val (started, epoch) = rememberReplayOnSelect(selected)
+
     AccentBadge(
         size = TabBarDefaults.EmphasisSize,
         // 色相来自外观设置：宝石与整页的主题色是同一个数，换主题色时它一起变。
         hue = LocalAppearance.current.appearance.hue,
         active = selected,
     ) {
-        LottieIcon(
-            rawRes = iconRes,
-            size = item.iconSize ?: TabBarDefaults.EmphasisIconSize,
-            tint = AccentBadgeDefaults.IconTint,
-            // 强调项是入口：选中时一直循环。
-            iterations = LottieConstants.IterateForever,
-            playing = selected,
-            idleProgress = 1f,
-            contentDescription = item.label,
-        )
+        key(epoch) {
+            LottieIcon(
+                rawRes = iconRes,
+                size = item.iconSize ?: TabBarDefaults.EmphasisIconSize,
+                tint = AccentBadgeDefaults.IconTint,
+                // 与其他四项一致：被选中时播一遍，停在末帧。这里以前是无限循环，
+                // 一枚一直在跑的图标盯着看会累，而且它和旁边四项的节奏也对不上。
+                iterations = 1,
+                playing = started,
+                idleProgress = 1f,
+                contentDescription = item.label,
+            )
+        }
     }
 }
 

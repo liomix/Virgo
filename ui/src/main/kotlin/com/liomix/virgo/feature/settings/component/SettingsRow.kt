@@ -1,6 +1,5 @@
 package com.liomix.virgo.feature.settings.component
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
@@ -40,9 +39,11 @@ fun EntryRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            // 圆角裁在点击区上：涟漪才是卡片内的一整块，而不是一个直角矩形。
+            // 圆角裁在点击区上：可点范围就是这一行本身。
             .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
+            // 不要涟漪：设置页是一屏静止的条目，点一下弹一层灰底反而像"选中了什么"。
+            // 反馈由页面跳转本身给（翻页 / 开关拨片），这里只保留可点。
+            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onClick)
             .padding(vertical = Space.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -79,9 +80,8 @@ fun ToggleRow(
                 value = checked,
                 role = Role.Switch,
                 interactionSource = source,
-                // 涟漪与翻页行同一套（`LocalIndication`）：整行可点这件事得看得见，
-                // 而开关拨片的「张开」说的是「按到它了」—— 两件事，各给各的反馈。
-                indication = LocalIndication.current,
+                // 不要涟漪（与翻页行一致）：按下去的反馈由拨片的「张开」给出。
+                indication = null,
                 onValueChange = { onToggle() },
             )
             .padding(vertical = Space.md),
